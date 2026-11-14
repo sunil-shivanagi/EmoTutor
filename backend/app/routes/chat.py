@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 import uuid
 
@@ -92,7 +92,7 @@ def chat(
             Chat.user_id == current_user.id
         )
         .order_by(Chat.id.desc())
-        .limit(10)
+        .limit(4)
         .all()
     )
 
@@ -138,10 +138,7 @@ def chat(
         )
 
 
-        pdf_context = search_result.get(
-            "context",
-            ""
-        )
+        pdf_context = str(search_result.get("context", ""))[:4500]
 
         pdf_score = search_result.get(
             "score",
@@ -277,10 +274,10 @@ Student question:
     # 5. GENERATE AI RESPONSE
     # =====================================================
 
-    answer = generate_reply(
-        messages,
-        request.emotion
-    )
+    try:
+        answer = generate_reply(messages, request.emotion)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
     answer = clean_text(answer)

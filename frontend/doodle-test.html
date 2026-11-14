@@ -1,0 +1,130 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EmoTutor Doodle Engine Test</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 900px;
+      margin: 30px auto;
+      padding: 0 16px;
+      color: #222;
+    }
+    #stage {
+      height: 420px;
+      position: relative;
+      border: 1px dashed #aaa;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    button {
+      margin: 12px 8px 12px 0;
+      padding: 10px 16px;
+      cursor: pointer;
+    }
+    #status { white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h2>EmoTutor Reusable Doodle Test</h2>
+  <p>Testing SVG.js + Rough.js + GSAP independently.</p>
+
+  <div id="stage"></div>
+  <button id="run">Draw and animate arrow</button>
+  <p id="status">Ready.</p>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/svg.js/3.2.4/svg.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/roughjs@4.6.6/bundled/rough.js"></script>
+  <script src="doodle-engine.js"></script>
+  <script src="doodle-planner.js"></script>
+
+  <script>
+    const status = document.querySelector("#status");
+
+
+document.querySelector("#run").addEventListener("click", async () => {
+  const status = document.querySelector("#status");
+
+  try {
+    EmoDoodle.init("#stage");
+    status.textContent = "Executing drawing plan...";
+
+    const plan = {
+      actions: [
+        {
+          type: "circle",
+          id: "cell",
+          cx: 120,
+          cy: 150,
+          radius: 45,
+          style: { color: "#239b73" }
+        },
+        {
+          type: "reveal",
+          id: "cell",
+          duration: 0.8
+        },
+        {
+          type: "label",
+          id: "cell-label",
+          x: 85,
+          y: 205,
+          text: "Cell",
+          style: { fontSize: 18, bold: true }
+        },
+        {
+          type: "arrow",
+          id: "cell-arrow",
+          x1: 170,
+          y1: 150,
+          x2: 300,
+          y2: 150,
+          style: { color: "#2878c8" }
+        },
+        {
+          type: "reveal",
+          id: "cell-arrow",
+          duration: 0.8
+        },
+        {
+          type: "box",
+          id: "process",
+          x: 300,
+          y: 115,
+          width: 180,
+          height: 70,
+          style: { color: "#2878c8" }
+        },
+        {
+          type: "reveal",
+          id: "process",
+          duration: 0.8
+        },
+        {
+          type: "label",
+          id: "process-label",
+          x: 320,
+          y: 135,
+          text: "Process",
+          style: { fontSize: 18, bold: true }
+        }
+      ]
+    };
+
+    const result = await EmoDoodlePlanner.play(plan);
+    status.textContent =
+      `Success: executed ${result.actionsExecuted} actions.`;
+  } catch (error) {
+    status.textContent = "ERROR: " + error.message;
+    console.error(error);
+  }
+});
+
+  </script>
+</body>
+
+</html>

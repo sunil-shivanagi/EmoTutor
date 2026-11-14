@@ -1,25 +1,44 @@
-# Environment variables / secrets
+# Environment variables and secrets
 .env
+.env.*
+!.env.example
 backend/.env
 
-# Python virtual environment
+# Python virtual environments
 venv/
+.venv/
 backend/venv/
+backend/.venv/
 
 # Python cache
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
 
-# Uploaded user files
+# Node dependencies
+node_modules/
+
+# Uploaded files and generated audio
 backend/uploads/*
 backend/audio/*
 
-# Local database backup
+# Model weights and generated model files
+*.pth
+*.pt
+*.onnx
+*.h5
+*.keras
+
+# Local database backups
 emotutor_backup.sql
 
-# IDE
-.vscode/
+# Logs and temporary files
+*.log
+*.tmp
+.cache/
 
-# OS
+# IDE and OS files
+.vscode/
+.idea/
 .DS_Store
 Thumbs.db

@@ -11,6 +11,417 @@ let showingAnswer = false;
 let currentPdfId = null;
 let currentLearningTopic = null;
 
+// Educational whiteboard state. Visual search is deliberately non-blocking:
+// a media-search failure must never make the existing chat fail.
+let whiteboardItems = [];
+let whiteboardIndex = 0;
+let whiteboardSearchController = null;
+
+function escapeWhiteboardHTML(value) {
+    return String(value ?? "").replace(/[&<>\"']/g, ch => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[ch]));
+}
+
+function clearWhiteboard() {
+    whiteboardItems = [];
+    whiteboardIndex = 0;
+    const results = document.getElementById("whiteboard-results");
+    if (results) results.innerHTML = '<div class="whiteboard-empty"><span>🎓</span><strong>Your visual learning space</strong><p>Choose a supported animated lesson: Photosynthesis or Reflex Arc.</p></div>';
+    setWhiteboardStatus("Choose a supported animated lesson.");
+    updateWhiteboardControls();
+}
+
+function setWhiteboardStatus(message) {
+    const status = document.getElementById("whiteboard-status");
+    if (status) status.textContent = message;
+}
+
+function updateWhiteboardControls() {
+    const prev = document.getElementById("whiteboard-prev");
+    const next = document.getElementById("whiteboard-next");
+    const counter = document.getElementById("whiteboard-counter");
+    if (prev) prev.disabled = whiteboardItems.length < 2 || whiteboardIndex <= 0;
+    if (next) next.disabled = whiteboardItems.length < 2 || whiteboardIndex >= whiteboardItems.length - 1;
+    if (counter) counter.textContent = whiteboardItems.length ? `${whiteboardIndex + 1} / ${whiteboardItems.length}` : "0 / 0";
+}
+
+function renderWhiteboardItem() {
+    const container = document.getElementById("whiteboard-results");
+    if (!container) return;
+    const item = whiteboardItems[whiteboardIndex];
+    if (!item) {
+        container.innerHTML = '<div class="whiteboard-empty"><span>🔎</span><strong>No matching visuals yet</strong><p>Try asking with a more specific topic or concept.</p></div>';
+        updateWhiteboardControls();
+        return;
+    }
+    const title = escapeWhiteboardHTML(item.title || "Educational resource");
+    const description = escapeWhiteboardHTML(item.description || "");
+    const artist = escapeWhiteboardHTML(item.artist || "");
+    const license = escapeWhiteboardHTML(item.license || "License information not provided");
+    const mediaURL = /^https?:\/\//i.test(item.url || "") ? item.url : "";
+    const thumbnailURL = /^https?:\/\//i.test(item.thumbnail_url || "") ? item.thumbnail_url : mediaURL;
+    const sourceURL = /^https?:\/\//i.test(item.source_url || "") ? item.source_url : "https://commons.wikimedia.org/";
+    let media = "";
+    if (item.media_type === "video" && mediaURL) {
+        media = `<video class="whiteboard-video" controls preload="metadata" src="${escapeWhiteboardHTML(mediaURL)}">Your browser cannot play this video format. <a href="${escapeWhiteboardHTML(sourceURL)}" target="_blank" rel="noopener">Open source</a>.</video>`;
+    } else if (thumbnailURL) {
+        media = `<a href="${escapeWhiteboardHTML(sourceURL)}" target="_blank" rel="noopener"><img class="whiteboard-media" src="${escapeWhiteboardHTML(thumbnailURL)}" alt="${title}" loading="lazy"></a>`;
+    }
+    container.innerHTML = `<article class="whiteboard-card">${media}<div class="whiteboard-card-body"><h3 class="whiteboard-card-title">${title}</h3>${description ? `<p class="whiteboard-meta">${description}</p>` : ""}${artist ? `<p class="whiteboard-meta">Creator: ${artist}</p>` : ""}<p class="whiteboard-meta">License: ${license}</p><a class="whiteboard-source" href="${escapeWhiteboardHTML(sourceURL)}" target="_blank" rel="noopener">View original source ↗</a></div></article>`;
+    setWhiteboardStatus(`Results for “${whiteboardCurrentQuery}”`);
+    updateWhiteboardControls();
+}
+
+let whiteboardCurrentQuery = "";
+// Class 10 Science scribe MVP: a curated, deterministic sequence of SVG paths.
+// The narration is intentionally segmented so each concept is drawn as it is explained.
+const SCRIBE_LESSONS = {
+  "reflex arc": {
+    title: "Reflex Arc", kicker: "CLASS 10 · BIOLOGY", total: 5,
+    steps: [
+      { text: "A reflex action is a quick, automatic response to a stimulus, such as touching something hot.", draw: ["stimulus", "hand"] },
+      { text: "Receptors in the skin detect the heat and send an impulse along a sensory neuron.", draw: ["receptor", "sensory"] },
+      { text: "The sensory neuron carries the impulse to the spinal cord, where the signal is relayed.", draw: ["spinal", "relay"] },
+      { text: "A motor neuron carries the instruction back to the arm muscles.", draw: ["motor"] },
+      { text: "The muscles contract and the hand pulls away. This pathway is called a reflex arc.", draw: ["response", "labels"] }
+    ]
+  },
+  "photosynthesis": {
+    title: "Photosynthesis", kicker: "CLASS 10 · BIOLOGY", total: 5,
+    steps: [
+      { text: "Photosynthesis is the process by which green plants use sunlight to prepare food.", draw: ["sun", "plant"] },
+      { text: "Chlorophyll in the leaves captures energy from sunlight.", draw: ["chlorophyll"] },
+      { text: "The roots absorb water from the soil, and water travels up the stem to the leaves.", draw: ["soil", "water"] },
+      { text: "Carbon dioxide enters the leaf from the air. Using light energy, the plant converts water and carbon dioxide into glucose.", draw: ["co2", "glucose"] },
+      { text: "Oxygen is released into the air. In short: carbon dioxide plus water, with light and chlorophyll, produces glucose and oxygen.", draw: ["oxygen", "equation"] }
+    ]
+  }
+};
+
+let scribeRunId = 0;
+let scribePaused = false;
+let scribeStep = 0;
+let currentScribeLesson = "reflex arc";
+
+function scribeMarkup(lessonKey) {
+  const lesson = SCRIBE_LESSONS[lessonKey];
+  const svg = lessonKey === "photosynthesis" ? `
+    <svg id="scribe-svg" viewBox="0 0 640 390" role="img" aria-label="Photosynthesis diagram drawn progressively">
+      <defs><marker id="scribe-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#2764d8"/></marker></defs>
+      <g class="scribe-group" data-scribe="sun"><circle class="scribe-path gold" cx="82" cy="62" r="28"/><path class="scribe-path gold" d="M82 19v-9 M82 105v9 M39 62h-9 M125 62h9 M52 32l-7 -7 M112 92l7 7 M112 32l7 -7 M52 92l-7 7"/><text x="37" y="123" class="scribe-label">Sunlight</text></g>
+      <g class="scribe-group" data-scribe="plant"><path class="scribe-path ink" d="M320 304 C316 257 326 216 320 173 C318 150 324 128 330 110"/><path class="scribe-path ink" d="M320 229 C286 224 267 203 260 177 C290 176 314 192 320 229 Z"/><path class="scribe-path ink" d="M322 190 C350 185 372 165 378 140 C350 141 328 157 322 190 Z"/><path class="scribe-path ink" d="M329 127 C304 116 298 94 306 75 C330 86 340 104 329 127 Z"/><text x="351" y="132" class="scribe-label">Green leaf</text></g>
+      <g class="scribe-group" data-scribe="chlorophyll"><path class="scribe-path green" d="M278 186 Q290 178 303 194 M286 199 Q300 190 312 207 M343 166 Q357 154 369 158"/><text x="386" y="174" class="scribe-label">Chlorophyll</text></g>
+      <g class="scribe-group" data-scribe="soil"><path class="scribe-path gold" d="M214 305 H427 M214 316 H427 M214 327 H427"/><path class="scribe-path ink" d="M320 304 C300 321 294 335 285 348 M320 308 C340 324 348 338 357 350 M310 321 l-15 2 M340 329 l15 -2"/><text x="226" y="369" class="scribe-label">Soil and roots</text></g>
+      <g class="scribe-group" data-scribe="water"><path class="scribe-path blue" d="M235 274 C249 260 263 260 277 274 M249 285 C263 271 277 271 291 285" marker-end="url(#scribe-arrow)"/><text x="205" y="253" class="scribe-label">Water (H₂O)</text></g>
+      <g class="scribe-group" data-scribe="co2"><path class="scribe-path coral" d="M489 198 C462 185 438 184 408 190" marker-end="url(#scribe-arrow)"/><text x="453" y="172" class="scribe-label">Carbon dioxide (CO₂)</text></g>
+      <g class="scribe-group" data-scribe="glucose"><path class="scribe-path gold" d="M348 213 C384 228 401 239 418 258" marker-end="url(#scribe-arrow)"/><text x="418" y="276" class="scribe-label">Glucose (food)</text></g>
+      <g class="scribe-group" data-scribe="oxygen"><path class="scribe-path blue" d="M372 143 C414 123 434 104 452 78" marker-end="url(#scribe-arrow)"/><text x="440" y="60" class="scribe-label">Oxygen (O₂) released</text></g>
+      <g class="scribe-group" data-scribe="equation"><path class="scribe-path gold" d="M35 30 L35 18 L198 18 L198 30"/><text x="32" y="15" class="scribe-label">Light energy</text><text x="54" y="351" class="scribe-label scribe-label-strong">CO₂ + H₂O → glucose + O₂</text></g>
+    </svg>` : `
+    <svg id="scribe-svg" viewBox="0 0 640 390" role="img" aria-label="A hand, sensory neuron, spinal cord, motor neuron and response drawn progressively">
+      <defs><marker id="scribe-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#2764d8"/></marker></defs>
+      <g class="scribe-group" data-scribe="stimulus"><path class="scribe-path coral" d="M78 48 l-9 -13 M93 43 l0 -17 M108 48 l9 -13 M63 59 l-15 -4 M119 59 l15 -4"/><text x="82" y="20" class="scribe-label">Hot object</text></g>
+      <g class="scribe-group" data-scribe="hand"><path class="scribe-path ink" d="M77 110 C72 91 78 81 86 84 L96 109 L97 78 C98 68 109 69 111 79 L113 106 L119 86 C122 77 133 81 132 91 L128 115 C143 108 151 119 142 134 L126 157 C118 168 94 166 85 151 Z"/><path class="scribe-path ink" d="M85 151 Q101 145 126 157"/></g>
+      <g class="scribe-group" data-scribe="receptor"><circle class="scribe-path coral" cx="109" cy="143" r="7"/><path class="scribe-path coral" d="M115 145 l12 8"/><text x="35" y="190" class="scribe-label">Skin receptor</text></g>
+      <g class="scribe-group" data-scribe="sensory"><path class="scribe-path blue" d="M128 153 C170 180 195 164 223 180 S268 205 292 192" marker-end="url(#scribe-arrow)"/><path class="scribe-path blue" d="M157 163 l-4 -12 M180 169 l1 -12 M204 173 l5 -11"/><text x="163" y="143" class="scribe-label">Sensory neuron</text></g>
+      <g class="scribe-group" data-scribe="spinal"><path class="scribe-path ink" d="M304 102 C284 116 284 141 303 153 C286 169 290 192 308 201 C291 218 296 239 315 248 C337 241 342 220 326 202 C344 187 342 167 325 153 C343 136 338 115 319 103 Z"/><path class="scribe-path ink" d="M310 117 Q321 127 311 139 Q302 150 315 162 Q328 175 315 187 Q303 199 318 211 Q329 222 317 236"/><text x="270" y="83" class="scribe-label">Spinal cord</text></g>
+      <g class="scribe-group" data-scribe="relay"><circle class="scribe-path gold" cx="316" cy="176" r="12"/><path class="scribe-path gold" d="M316 164 l-7 -12 M328 176 l13 -5 M309 185 l-9 10"/></g>
+      <g class="scribe-group" data-scribe="motor"><path class="scribe-path blue" d="M330 186 C363 208 381 233 411 230 S450 209 471 226" marker-end="url(#scribe-arrow)"/><path class="scribe-path blue" d="M363 207 l8 -9 M388 222 l8 -9 M421 226 l3 -12"/><text x="368" y="190" class="scribe-label">Motor neuron</text></g>
+      <g class="scribe-group" data-scribe="response"><path class="scribe-path ink" d="M478 224 C492 209 504 215 508 229 L514 246 L520 218 C523 207 535 211 535 222 L534 249 L542 231 C547 221 557 227 554 238 L548 264 C544 282 526 291 508 281 L490 267 C478 258 470 239 478 224 Z"/><path class="scribe-path coral" d="M485 202 l-8 -13 M502 199 l0 -15 M519 203 l8 -12"/><text x="466" y="316" class="scribe-label">Hand withdraws</text></g>
+      <g class="scribe-group" data-scribe="labels"><path class="scribe-path gold" d="M147 339 H482"/><text x="196" y="362" class="scribe-label scribe-label-strong">Stimulus → Receptor → Sensory neuron → Spinal cord → Motor neuron → Response</text></g>
+    </svg>`;
+  return `<section class="scribe-demo" aria-label="Animated ${lesson.title} lesson">
+    <div class="scribe-title-row"><div><span class="scribe-kicker">${lesson.kicker}</span><h3>${lesson.title}</h3></div><span class="scribe-live" id="scribe-live">READY</span></div>
+    ${svg}
+    <div class="scribe-caption"><span id="scribe-step-count">Step 0 of ${lesson.total}</span><p id="scribe-narration">Press Play to watch the diagram being drawn alongside its explanation.</p></div>
+    <div class="scribe-controls"><button type="button" id="scribe-play">▶ Play lesson</button><button type="button" id="scribe-pause" disabled>Ⅱ Pause</button><button type="button" id="scribe-restart">↺ Restart</button></div>
+    <p class="scribe-note">Curated SVG strokes appear step by step. This prototype uses browser narration; integration with EmoTutor's generated audio is a separate next step.</p>
+  </section>`;
+}
+
+function resetScribeDrawing() {
+  document.querySelectorAll('#scribe-svg .scribe-group').forEach(g => {
+    g.classList.remove('is-visible');
+    g.querySelectorAll('.scribe-path').forEach(path => {
+      try { const len = path.getTotalLength(); path.style.strokeDasharray = `${len}`; path.style.strokeDashoffset = `${len}`; } catch (_) {}
+    });
+  });
+  const count = document.getElementById('scribe-step-count'); if (count) count.textContent = `Step 0 of ${currentScribeLesson ? SCRIBE_LESSONS[currentScribeLesson].total : 0}`;
+  const live = document.getElementById('scribe-live'); if (live) live.textContent = 'READY';
+  const play = document.getElementById('scribe-play'); if (play) play.disabled = false;
+  const pause = document.getElementById('scribe-pause'); if (pause) { pause.disabled = true; pause.textContent = 'Ⅱ Pause'; }
+}
+
+
+function revealScribeGroup(name) {
+  const group = document.querySelector(
+    `#scribe-svg [data-scribe="${name}"]`
+  );
+
+  if (!group) return;
+
+  group.classList.add("is-visible");
+
+  const paths = group.querySelectorAll(".scribe-path");
+
+  paths.forEach((path, index) => {
+    let length = 0;
+
+    try {
+      length = path.getTotalLength();
+    } catch (_) {
+      path.style.opacity = "1";
+      return;
+    }
+
+    path.style.strokeDasharray = `${length}`;
+    path.style.strokeDashoffset = `${length}`;
+    path.style.opacity = "1";
+
+    const duration = Math.max(
+      0.5,
+      Math.min(1.8, length / 150)
+    );
+
+    if (window.gsap) {
+      gsap.fromTo(
+        path,
+        { strokeDashoffset: length },
+        {
+          strokeDashoffset: 0,
+          duration,
+          delay: index * 0.12,
+          ease: "power1.out",
+          overwrite: "auto"
+        }
+      );
+    } else {
+      path.style.animation =
+        `scribe-draw ${duration}s ease forwards`;
+      path.style.animationDelay = `${index * 0.12}s`;
+    }
+  });
+}
+
+
+function runScribeLesson() {
+  const lesson = SCRIBE_LESSONS[currentScribeLesson].steps;
+  const runId = ++scribeRunId;
+  scribePaused = false; scribeStep = 0;
+  window.speechSynthesis.cancel();
+  resetScribeDrawing();
+  const play = document.getElementById('scribe-play'); const pause = document.getElementById('scribe-pause');
+  if (play) play.disabled = true; if (pause) pause.disabled = false;
+  const next = () => {
+    if (runId !== scribeRunId || scribePaused) return;
+    if (scribeStep >= lesson.length) {
+      const live = document.getElementById('scribe-live'); if (live) live.textContent = 'COMPLETE';
+      if (play) { play.disabled = false; play.textContent = '▶ Play again'; } if (pause) pause.disabled = true;
+      return;
+    }
+    const step = lesson[scribeStep];
+    step.draw.forEach(revealScribeGroup);
+    const narration = document.getElementById('scribe-narration'); if (narration) narration.textContent = step.text;
+    const count = document.getElementById('scribe-step-count'); if (count) count.textContent = `Step ${scribeStep + 1} of ${lesson.length}`;
+    const live = document.getElementById('scribe-live'); if (live) live.textContent = 'TEACHING';
+    const utterance = new SpeechSynthesisUtterance(step.text); utterance.rate = 0.92; utterance.pitch = 1;
+    const voices = window.speechSynthesis.getVoices(); const voice = voices.find(v => v.lang === 'en-US') || voices.find(v => v.lang.startsWith('en')); if (voice) utterance.voice = voice;
+    utterance.onend = () => { if (runId !== scribeRunId || scribePaused) return; scribeStep++; window.setTimeout(next, 320); };
+    utterance.onerror = () => { if (runId === scribeRunId && !scribePaused) { scribeStep++; window.setTimeout(next, 320); } };
+    window.speechSynthesis.speak(utterance);
+  };
+  next();
+}
+
+function mountScribeLesson(lessonKey = "reflex arc") {
+  currentScribeLesson = lessonKey;
+  const results = document.getElementById('whiteboard-results'); if (!results) return;
+  results.innerHTML = scribeMarkup(lessonKey); resetScribeDrawing();
+  document.getElementById('whiteboard-status').textContent = `Curated animated lesson · ${SCRIBE_LESSONS[lessonKey].title}`;
+  document.getElementById('whiteboard-counter').textContent = 'SCRIBE DEMO';
+  document.getElementById('whiteboard-prev').disabled = true; document.getElementById('whiteboard-next').disabled = true;
+  document.getElementById('scribe-play').addEventListener('click', () => {
+    if (scribePaused) {
+      scribePaused = false; window.speechSynthesis.resume();
+      document.getElementById('scribe-live').textContent = 'TEACHING';
+      document.getElementById('scribe-play').disabled = true;
+      document.getElementById('scribe-play').textContent = '▶ Playing';
+      document.getElementById('scribe-pause').disabled = false;
+    } else { runScribeLesson(); }
+  });
+  document.getElementById('scribe-pause').addEventListener('click', () => {
+    if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending) return;
+    scribePaused = true; window.speechSynthesis.pause();
+    document.getElementById('scribe-live').textContent = 'PAUSED';
+    document.getElementById('scribe-play').disabled = false; document.getElementById('scribe-play').textContent = '▶ Resume lesson';
+    document.getElementById('scribe-pause').disabled = true;
+  });
+  document.getElementById('scribe-restart').addEventListener('click', runScribeLesson);
+}
+
+
+async function generateAIDrawingPlan(explanation) {
+    const results = document.getElementById("whiteboard-results");
+
+    if (!results || !explanation?.trim()) return;
+
+    if (!window.EmoDoodle || !window.EmoDoodlePlanner) {
+        console.error("Doodle engine or planner is not loaded.");
+        setWhiteboardStatus("AI drawing engine is unavailable.");
+        return;
+    }
+
+    try {
+        setWhiteboardStatus("Generating an AI whiteboard drawing...");
+
+        results.innerHTML = `
+            <div class="whiteboard-empty">
+                <strong>Preparing your diagram...</strong>
+                <p>Generating drawing actions for this explanation.</p>
+            </div>
+        `;
+
+        const response = await fetch(
+            `${API_URL}/visuals/drawing-plan`,
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${getToken()}`
+                },
+                body: JSON.stringify({
+                    explanation: explanation.slice(0, 3500)
+                })
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error(
+                `Drawing API returned HTTP ${response.status}: ${await response.text()}`
+            );
+        }
+
+        const data = await response.json();
+
+        if (!data.success || !Array.isArray(data.plan?.actions)) {
+            throw new Error("The API returned an invalid drawing plan.");
+        }
+
+        results.innerHTML = `
+            <section class="scribe-demo">
+                <div class="scribe-title-row">
+                    <div>
+                        <span class="scribe-kicker">AI-GENERATED WHITEBOARD</span>
+                        <h3>Visual explanation</h3>
+                    </div>
+                    <span class="scribe-live" id="ai-doodle-status">DRAWING</span>
+                </div>
+
+                <div id="ai-doodle-stage"
+                     style="position:relative;width:100%;height:420px;
+                            overflow:hidden;border:1px solid #ddd;
+                            border-radius:12px;background:#fff;">
+                </div>
+
+                <p id="ai-doodle-message" class="scribe-note">
+                    Your diagram is being drawn step by step.
+                </p>
+
+                <button type="button" id="ai-doodle-replay">
+                    ↺ Replay drawing
+                </button>
+            </section>
+        `;
+
+        const stage = document.getElementById("ai-doodle-stage");
+
+        window.EmoDoodle.init(stage);
+
+        await window.EmoDoodlePlanner.play(data.plan);
+
+        const status = document.getElementById("ai-doodle-status");
+        const message = document.getElementById("ai-doodle-message");
+
+        if (status) status.textContent = "COMPLETE";
+        if (message) message.textContent =
+            `Drawing completed: ${data.plan.actions.length} actions.`;
+
+        setWhiteboardStatus("AI-generated diagram ready.");
+
+        document.getElementById("ai-doodle-replay")
+            ?.addEventListener("click", async () => {
+                try {
+                    window.EmoDoodle.init(stage);
+                    if (status) status.textContent = "DRAWING";
+                    await window.EmoDoodlePlanner.play(data.plan);
+                    if (status) status.textContent = "COMPLETE";
+                } catch (error) {
+                    console.error("Drawing replay failed:", error);
+                }
+            });
+
+    } catch (error) {
+        console.error("AI whiteboard error:", error);
+        setWhiteboardStatus("Could not generate the AI diagram.");
+
+
+results.innerHTML = `
+    <div class="whiteboard-empty">
+        <strong>Diagram temporarily unavailable</strong>
+        <p>Your chat explanation is unaffected. You can retry the diagram.</p>
+        <button type="button" id="ai-doodle-retry">Try again</button>
+    </div>
+`;
+
+document.getElementById("ai-doodle-retry")
+    ?.addEventListener("click", () => {
+        void generateAIDrawingPlan(explanation);
+    });
+
+
+
+
+    }
+}
+
+
+async function searchEducationalVisuals(question, explanation = "") {
+    const query = String(question || "").trim();
+    if (query.length < 2) return;
+    if (whiteboardSearchController) whiteboardSearchController.abort();
+    const normalized = query.toLowerCase();
+    if (/photosynth|plant.*food|food.*plant|chlorophyll|carbon dioxide.*oxygen/.test(normalized)) {
+        mountScribeLesson("photosynthesis");
+        return;
+    }
+    if (/reflex arc|reflex action|reflex action pathway/.test(normalized)) {
+        mountScribeLesson("reflex arc");
+        return;
+    }
+    if (explanation.trim()) {
+    await generateAIDrawingPlan(explanation);
+    return;
+}
+    whiteboardItems = []; whiteboardIndex = 0;
+    const results = document.getElementById("whiteboard-results");
+    if (results) results.innerHTML = `<div class="whiteboard-empty"><span>✍️</span><strong>No animated lesson for this topic yet</strong><p>The scribe whiteboard currently has curated lessons for <b>Photosynthesis</b> and <b>Reflex Arc</b>. It won't substitute unrelated internet images. Your chat explanation still works normally.</p><button type="button" id="scribe-photosynthesis-shortcut">Try Photosynthesis</button><button type="button" id="scribe-reflex-shortcut">Try Reflex Arc</button></div>`;
+    setWhiteboardStatus("Scribe lessons available: Photosynthesis · Reflex Arc");
+    updateWhiteboardControls();
+    document.getElementById("scribe-photosynthesis-shortcut")?.addEventListener("click", () => mountScribeLesson("photosynthesis"));
+    document.getElementById("scribe-reflex-shortcut")?.addEventListener("click", () => mountScribeLesson("reflex arc"));
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    document.getElementById("whiteboard-prev")?.addEventListener("click", () => {
+        if (whiteboardIndex > 0) { whiteboardIndex--; renderWhiteboardItem(); }
+    });
+    document.getElementById("whiteboard-next")?.addEventListener("click", () => {
+        if (whiteboardIndex < whiteboardItems.length - 1) { whiteboardIndex++; renderWhiteboardItem(); }
+    });
+    document.getElementById("whiteboard-clear")?.addEventListener("click", clearWhiteboard);
+});
+
 if (!localStorage.getItem("token")) {
     window.location.href = "login.html";
 }
@@ -36,15 +447,11 @@ function getToken() {
     return localStorage.getItem("token");
 }
 
-// 🔊 TTS state
-let isSpeaking = false;
-let isPaused  = false;
-let voices    = [];
-
-// Sentence-level tracking
-let sentences       = [];
-let currentSentence = 0;
-let activeButton    = null;
+// Audio playback state (uses the backend /tts route rather than browser speech synthesis).
+let activeAudio = null;
+let activeAudioUrl = null;
+let activeButton = null;
+let audioLoading = false;
 
 // 📚 Track learning context
 let lastChatTopic = "";
@@ -303,6 +710,9 @@ async function sendMessage() {
             plainText
         );
 
+        // Start visual retrieval in the background; do not block the chat reply.
+        void searchEducationalVisuals(input, plainText);
+
     } catch (error) {
 
         console.error(
@@ -340,7 +750,7 @@ async function uploadPDF() {
         const data = await res.json();
         console.log("UPLOAD RESPONSE:", data);
         await loadPDFs();
-        
+
         // Create a fresh chat attached to this PDF
         await createNewSession(
             data.pdf_id
@@ -369,142 +779,94 @@ document
 
 async function detectEmotionFromCamera() {
     const video = document.getElementById("video");
-
-    if (!video || !currentSessionId) return;
+    if (!video || !currentStudySessionId) return;
+    if (!video.srcObject || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+        !video.videoWidth || !video.videoHeight) return;
 
     const canvas = document.createElement("canvas");
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
-
     const ctx = canvas.getContext("2d");
-    ctx.drawImage(video, 0, 0);
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-    const blob = await new Promise(resolve =>
-        canvas.toBlob(resolve, "image/jpeg")
-    );
-
-    const formData = new FormData();
-    formData.append("file", blob, "frame.jpg");
-    // formData.append("session_id", currentSessionId);
-    formData.append("session_id", currentStudySessionId);
-
-    try {
-        let res = await fetch(`${API_URL}/detect-emotion`, {
-            method: "POST",
-            body: formData
-        });
-
-        let data = await res.json();
-        console.log("Emotion API:", data);
-        currentEmotion = data.emotion;
-        document.querySelector(".emotion-btn .emotion-text").innerText = currentEmotion;
-        // document.querySelector(".emotion .emotion-text").innerText = currentEmotion;
-        
-        // document.getElementById("emotion-display").innerText = currentEmotion;
-        if (data.emotion === "drowsy") {
-            if (!document.querySelector(".tutor-popup")) {
-                showTutorSuggestion("drowsy", "break");
-            }
-        }
-    } catch (err) {
-        console.log(err);
-    }
-}
-
-
-// ✂️ Split text into sentences
-function splitSentences(text) {
-    return text
-        .match(/[^.!?]+[.!?]*/g)
-        ?.map(s => s.trim())
-        .filter(s => s.length > 0)
-        || [text];
-}
-
-// 🔊 Speak from a specific sentence index
-function speakFrom(index) {
-
-    if (index >= sentences.length) {
-        // All done
-        isSpeaking = false;
-        isPaused   = false;
-        currentSentence = 0;
-        if (activeButton) setTTSButtonState(activeButton, ICON_SPEAKER, "Listen");
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.8));
+    if (!(blob instanceof Blob) || blob.size === 0) {
+        console.warn("Camera frame could not be encoded; skipping emotion detection.");
         return;
     }
 
-    let utterance = new SpeechSynthesisUtterance(sentences[index]);
-    utterance.rate   = 0.95;
-    utterance.pitch  = 1.0;
-    utterance.volume = 1.0;
+    const formData = new FormData();
+    formData.append("file", blob, "frame.jpg");
+    formData.append("session_id", String(currentStudySessionId));
 
-    let preferred = voices.find(v => v.lang === "en-US") ||
-                    voices.find(v => v.lang.startsWith("en")) ||
-                    voices[0];
-
-    if (preferred) utterance.voice = preferred;
-
-    utterance.onend = () => {
-        currentSentence++;
-        if (!isPaused) {
-            speakFrom(currentSentence);
-        }
-    };
-
-    utterance.onerror = (e) => {
-        console.error("TTS Error:", e);
-        isSpeaking = false;
-        if (activeButton) setTTSButtonState(activeButton, ICON_SPEAKER, "Listen");
-    };
-
-    window.speechSynthesis.speak(utterance);
+    try {
+        const res = await fetch(`${API_URL}/detect-emotion`, { method: "POST", body: formData });
+        if (!res.ok) throw new Error(`Emotion API HTTP ${res.status}: ${await res.text()}`);
+        const data = await res.json();
+        if (!data.emotion) throw new Error("Emotion API did not return an emotion.");
+        currentEmotion = String(data.emotion).toLowerCase();
+        const emotionText = document.querySelector(".emotion-btn .emotion-text");
+        if (emotionText) emotionText.innerText = data.emotion;
+    } catch (err) {
+        console.error("Emotion detection failed:", err);
+    }
 }
 
-// 🔊 MAIN PLAY / PAUSE FUNCTION
-function playAudio(text, button) {
 
-    if (!text || text.trim() === "") {
+// Play/pause the answer using generated MP3 audio from the backend.
+async function playAudio(text, button) {
+    if (!text || !String(text).trim()) {
         setTTSButtonState(button, ICON_SPEAKER, "No text");
         return;
     }
 
-    // If this is a NEW message — stop any current speech first
-    if (activeButton && activeButton !== button) {
-        window.speechSynthesis.cancel();
-        setTTSButtonState(activeButton, ICON_SPEAKER, "Listen");
-        isSpeaking = false;
-        isPaused   = false;
-        currentSentence = 0;
+    if (activeAudio && activeButton === button) {
+        if (activeAudio.paused && !activeAudio.ended) {
+            try { await activeAudio.play(); setTTSButtonState(button, ICON_PAUSE, "Pause"); }
+            catch (err) { console.error("Audio resume failed:", err); setTTSButtonState(button, ICON_SPEAKER, "Retry Listen"); }
+        } else {
+            activeAudio.pause();
+            setTTSButtonState(button, ICON_PLAY, "Resume");
+        }
+        return;
     }
 
+    if (audioLoading) return;
+    audioLoading = true;
+    if (activeAudio) activeAudio.pause();
+    if (activeAudioUrl) URL.revokeObjectURL(activeAudioUrl);
+    if (activeButton) setTTSButtonState(activeButton, ICON_SPEAKER, "Listen");
     activeButton = button;
+    setTTSButtonState(button, ICON_SPEAKER, "Generating audio...");
 
-    // PAUSE
-    if (isSpeaking && !isPaused) {
-        window.speechSynthesis.cancel();  // cancel current sentence
-        isPaused  = true;
-        isSpeaking = false;
-        setTTSButtonState(button, ICON_PLAY, "Resume");
-        return;
-    }
-
-    // RESUME from where we paused
-    if (isPaused) {
-        isPaused   = false;
-        isSpeaking = true;
+    try {
+        const response = await fetch(`${API_URL}/tts`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: String(text).slice(0, 4500) })
+        });
+        if (!response.ok) {
+            const detail = await response.text();
+            throw new Error(`TTS HTTP ${response.status}: ${detail.slice(0, 300)}`);
+        }
+        const audioBlob = await response.blob();
+        if (!audioBlob.size) throw new Error("The speech service returned an empty audio file.");
+        activeAudioUrl = URL.createObjectURL(audioBlob);
+        activeAudio = new Audio(activeAudioUrl);
+        activeAudio.onended = () => setTTSButtonState(button, ICON_SPEAKER, "Listen");
+        activeAudio.onerror = () => {
+            console.error("The generated audio could not be played.");
+            setTTSButtonState(button, ICON_SPEAKER, "Retry Listen");
+        };
+        await activeAudio.play();
         setTTSButtonState(button, ICON_PAUSE, "Pause");
-        speakFrom(currentSentence);
-        return;
+    } catch (error) {
+        console.error("EmoTutor TTS failed:", error);
+        setTTSButtonState(button, ICON_SPEAKER, "Retry Listen");
+    } finally {
+        audioLoading = false;
     }
-
-    // FRESH START
-    sentences       = splitSentences(text);
-    currentSentence = 0;
-    isSpeaking      = true;
-    isPaused        = false;
-    setTTSButtonState(button, ICON_PAUSE, "Pause");
-
-    speakFrom(0);
 }
 
 // ⌨️ Show animated typing indicator
@@ -1192,7 +1554,7 @@ function renderQuiz(topic, type) {
 
     quizData.forEach((q, i) => {
 
-        let html = `<div class="quiz-question" style="margin-bottom:24px; 
+        let html = `<div class="quiz-question" style="margin-bottom:24px;
                         padding:16px; background:#f9f9f9; border-radius:10px;">
                         <p style="font-weight:bold; margin-bottom:10px;">
                             Q${i + 1}. ${q.question}
@@ -1437,15 +1799,26 @@ function handleTutorAction(action) {
     }
 }
 
-setInterval(() => {
-    detectEmotionFromCamera();
-}, 2000);
-
-navigator.mediaDevices.getUserMedia({ video: true })
-.then(stream => {
-    document.getElementById("video").srcObject = stream;
-})
-.catch(err => console.log(err));
+let emoTutorCameraStarted = false;
+async function startEmoTutorCamera() {
+    const video = document.getElementById("video");
+    if (!video || emoTutorCameraStarted) return;
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        console.warn("Camera requires localhost or HTTPS. Open EmoTutor at http://localhost:8081/index.html.");
+        return;
+    }
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+        video.srcObject = stream;
+        await video.play();
+        emoTutorCameraStarted = true;
+        console.log("EmoTutor camera started.");
+    } catch (err) {
+        console.error("Camera permission/startup failed:", err.name, err.message);
+    }
+}
+window.addEventListener("DOMContentLoaded", startEmoTutorCamera);
+setInterval(() => { void detectEmotionFromCamera(); }, 3000);
 
 async function startQuickQuiz() {
 
@@ -2649,3 +3022,5 @@ async function selectPDF(id, filename) {
         );
     }
 }
+
+//===========================================

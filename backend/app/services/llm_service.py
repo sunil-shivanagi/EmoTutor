@@ -5,7 +5,7 @@ from app.config import GROQ_API_KEY
 import re
 
 
-client = Groq(api_key=GROQ_API_KEY)
+client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
 
 
 # =========================================================
@@ -152,6 +152,14 @@ Answer naturally like a professional, patient teacher.
 
 def generate_reply(messages: list, emotion: str = "neutral") -> str:
 
+    if client is None:
+        raise RuntimeError("GROQ_API_KEY is missing. Set it in backend/.env and restart the backend.")
+
+    # Keep requests below the shared Groq tokens-per-minute budget.
+    messages = [
+        {"role": m.get("role", "user"), "content": str(m.get("content", ""))[-2200:]}
+        for m in messages[-8:]
+    ]
     system_prompt = build_system_prompt(emotion)
 
     conversation = [
@@ -173,14 +181,18 @@ def generate_reply(messages: list, emotion: str = "neutral") -> str:
 
             temperature=0.4,
 
-            max_tokens=900
+            max_tokens=600
         )
 
         return response.choices[0].message.content
 
     except Exception as e:
 
-        return f"Error: {str(e)}"
+        print("Groq generate_reply failed:", repr(e))
+        message = str(e).lower()
+        if "rate_limit" in message or "tokens per minute" in message or "rate limit" in message:
+            raise RuntimeError("Groq rate limit reached. Please wait a minute and send a shorter question.") from e
+        raise RuntimeError("Groq could not generate a response. Check the backend terminal and GROQ_API_KEY.") from e
 
 
 # =========================================================
@@ -192,6 +204,14 @@ def generate_reply_stream(
     emotion: str = "neutral"
 ):
 
+    if client is None:
+        yield "EmoTutor is not configured: GROQ_API_KEY is missing."
+        return
+
+    messages = [
+        {"role": m.get("role", "user"), "content": str(m.get("content", ""))[-2200:]}
+        for m in messages[-8:]
+    ]
     system_prompt = build_system_prompt(emotion)
 
     conversation = [
@@ -213,7 +233,7 @@ def generate_reply_stream(
 
             temperature=0.4,
 
-            max_tokens=900,
+            max_tokens=600,
 
             stream=True
         )

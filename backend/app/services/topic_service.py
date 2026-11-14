@@ -25,15 +25,15 @@ def analyze_topic(
 ) -> dict:
 
     previous_topics = "\n".join(
-        f"- {topic}" for topic in existing_topics
+        f"- {topic}" for topic in existing_topics[-6:]
     )
 
     conversation = ""
 
-    for item in history:
+    for item in history[-2:]:
         conversation += (
-            f"Student: {item['question']}\n"
-            f"Tutor: {item['answer']}\n\n"
+            f"Student: {str(item['question'])[-500:]}\n"
+            f"Tutor: {str(item['answer'])[-700:]}\n\n"
         )
 
     prompt = f"""
@@ -60,7 +60,7 @@ CONVERSATION HISTORY:
 {conversation or "No previous conversation"}
 
 PDF CONTEXT:
-{pdf_context[:5000] if pdf_context else "No PDF context"}
+{pdf_context[:1000] if pdf_context else "No PDF context"}
 
 LATEST STUDENT MESSAGE:
 {message}
@@ -150,7 +150,7 @@ Current topic: "Displacement Reactions"
                 }
             ],
             temperature=0.1,
-            max_tokens=300
+            max_tokens=120
         )
 
         raw = response.choices[0].message.content.strip()

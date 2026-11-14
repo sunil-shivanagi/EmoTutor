@@ -21,7 +21,8 @@ from app.routes import (
     emotion,
     session,
     game,
-    # tts,
+    visuals,
+    tts,
 )
 
 
@@ -48,7 +49,8 @@ app.include_router(quiz.router)
 app.include_router(emotion.router)
 app.include_router(session.router)
 app.include_router(game.router)
-# app.include_router(tts.router)
+app.include_router(visuals.router)
+app.include_router(tts.router)
 app.include_router(notes.router)
 app.include_router(study_router)
 
