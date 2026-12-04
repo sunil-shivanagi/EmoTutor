@@ -1,496 +1,178 @@
-# EmoTutor 
+# EmoTutor
 
-> **An emotion-aware AI tutoring platform that adapts learning support to the student's current state.**
+**An emotion-aware AI tutoring platform with interactive, narrated visual lessons.**
 
-EmoTutor is a full-stack AI learning application built with a Python/FastAPI backend and a browser-based HTML/CSS/JavaScript frontend. It combines conversational AI, facial-state detection, PDF-based semantic retrieval, learning-topic tracking, quizzes, educational games, study sessions, notes, and text-to-speech.
+EmoTutor combines conversational tutoring, camera-based facial-state estimation, document-grounded learning and animated whiteboard explanations in a browser-based learning environment.
 
-##  Features
+## Features
 
-- AI conversational tutor powered through the Groq API.
--  Facial-state detection using a trained ResNet18 model, PyTorch/TorchVision, MediaPipe Face Mesh and OpenCV.
--  Separate drowsiness detection using Eye Aspect Ratio (EAR) from MediaPipe landmarks.
--  Adaptive explanations based on Positive, Negative, Drowsy and Neutral states.
--  PDF upload and document-grounded learning.
--  Semantic PDF retrieval using Sentence Transformers (`all-MiniLM-L6-v2`) and database-stored embeddings.
--  LLM-based learning-topic analysis: `none`, `continue`, `new`, or `existing`.
--  AI-generated quizzes.
--  Educational Hangman and Crossword generation.
--  AI-generated study notes.
--  Persistent chat and learning sessions.
--  ElevenLabs backend TTS plus browser SpeechSynthesis support.
--  JWT authentication and bcrypt password hashing.
--  PostgreSQL database through SQLAlchemy ORM.
--  Dockerized backend.
+- Adaptive AI tutoring through Groq, with explanations tailored to the detected learning state.
+- Facial-state classification using ResNet18 and separate eye-aspect-ratio (EAR) based drowsiness detection.
+- PDF upload, semantic retrieval and document-grounded responses.
+- Interactive whiteboard with two complementary visual engines: SVG and Doodle.
+- Progressive diagram annotations, animated marker hand and synchronized narration with playback controls.
+- AI-generated quizzes, Hangman, Crossword and study notes.
+- Persistent chat sessions, learning topics and study sessions.
+- JWT authentication, PostgreSQL persistence and Docker-based backend setup.
 
-##  System Architecture
+## Architecture
 
-```text
-                         ┌──────────────────────────┐
-                         │         STUDENT          │
-                         │ Chat • Camera • PDF     │
-                         │ Quiz • Games • Notes    │
-                         │ TTS • Study Sessions   │
-                         └────────────┬─────────────┘
-                                      │
-                                      ▼
-                    ┌─────────────────────────────────┐
-                    │           FRONTEND              │
-                    │ HTML + CSS + Vanilla JavaScript │
-                    │ Fetch • Camera • Speech • UI   │
-                    └───────────────┬─────────────────┘
-                                    │ HTTP / REST
-                                    ▼
-                    ┌─────────────────────────────────┐
-                    │         FASTAPI BACKEND         │
-                    │                                 │
-                    │ Auth │ Chat │ Emotion │ PDF     │
-                    │ Quiz │ Game │ Notes │ Sessions  │
-                    │ Study │ TTS                     │
-                    └───────┬──────────┬──────────────┘
-                            │          │
-              ┌─────────────┘          └─────────────────┐
-              ▼                                          ▼
-     ┌──────────────────┐                      ┌─────────────────────┐
-     │    PostgreSQL    │                      │    AI / ML Layer   │
-     │                  │                      │                     │
-     │ SQLAlchemy ORM   │                      │ Groq LLM            │
-     │ Users            │                      │ ResNet18            │
-     │ Chats/Sessions   │                      │ PyTorch/TorchVision │
-     │ PDFs/Chunks      │                      │ MediaPipe/OpenCV    │
-     │ Learning Topics  │                      │ SentenceTransformers│
-     └──────────────────┘                      └──────────┬──────────┘
-                                                         │
-                           ┌─────────────────────────────┘
-                           ▼
-                 ┌─────────────────────────┐
-                 │   PDF / RAG PIPELINE    │
-                 │                         │
-                 │ PyMuPDF → Cleaning      │
-                 │ → Chunking → Embeddings │
-                 │ → Similarity Search      │
-                 │ → LLM Context           │
-                 └─────────────────────────┘
+```mermaid
+flowchart TD
+    U[Student] --> F[Browser frontend]
+    F --> A[FastAPI backend]
+    A --> DB[(PostgreSQL)]
+    A --> T[Adaptive tutor and Groq]
+    A --> E[Facial-state and EAR analysis]
+    A --> R[PDF extraction and semantic retrieval]
+    R --> T
+    E --> F
+    T --> V[Visual routing]
+    V --> S[SVG retrieval and analysis]
+    V --> D[Doodle plan generation]
+    S --> W[Interactive whiteboard]
+    D --> W
+    W --> F
+    A --> N[Optional ElevenLabs TTS]
+    N --> F
 ```
 
-##  AI Tutor Flow
+## Visual learning pipeline
 
-```text
-Student question
-      ↓
-Frontend sends message + session + current detected state
-      ↓
-FastAPI chat route
-      ↓
-Load user/session/history
-      ↓
-Analyze learning topic
-      ↓
-If PDF is attached → retrieve relevant document chunks
-      ↓
-Build emotion-aware tutor prompt
-      ↓
-Groq LLM: openai/gpt-oss-120b
-      ↓
-Tutor response
-      ↓
-Save chat/session/topic information
-      ↓
-Return response to frontend
+```mermaid
+flowchart TD
+    Q[Question and tutor explanation] --> R[Visual router]
+    R -->|Scientific structure| S[Curated or retrieved SVG]
+    R -->|Process or simple concept| D[Structured Doodle plan]
+    S --> I[SVG inventory and vision analysis]
+    I --> P[Component-linked explanation plan]
+    I -->|Unsuitable diagram or analysis failure| D
+    P --> W[Step-by-step whiteboard]
+    D --> W
+    W --> H[Drawing hand and narration]
 ```
 
-##  Emotion & Drowsiness Pipeline
+The SVG engine uses curated diagrams or retrieves candidate illustrations from Wikimedia Commons. It analyzes SVG elements and groups, maps explanation steps to identified components, and displays highlights, arrows and labels while preserving the original illustration.
 
-```text
-Camera frame
-   ↓
-OpenCV image decoding
-   ↓
-MediaPipe Face Mesh
-   ↓
-Face landmarks
-   ├── No face → No Face
-   │
-   └── Eye landmarks → EAR calculation
-                      ├── EAR below threshold → Drowsy
-                      │
-                      └── Otherwise
-                           ↓
-                       Grayscale face
-                           ↓
-                    Resize 224 × 224
-                           ↓
-                       ResNet18
-                           ↓
-                    2-class classifier
-                      ├── Positive
-                      └── Negative
-```
+The Doodle engine renders structured drawing actions into shapes, labels, arrows and connectors. Layout helpers support linear, branching and cyclic diagrams. Both engines share a whiteboard experience with progressive animation, narration, replay and a marker-hand overlay. The SVG hand traces selected annotations rather than recreating the original illustration.
 
-The current `config.json` maps `happy` and `neutral` to **Positive**, and `sad` and `disgust` to **Negative**. Drowsiness is handled separately by EAR and is not a third ResNet class. The model is a ResNet18 with a 2-output head stored as `backend/app/models/final_emotion.pth`. fileciteturn7file0L2-L6 fileciteturn8file0L2-L6
+Visual services include bounded requests, caching, duplicate-work reduction and rate-limit handling. When a suitable SVG cannot be prepared, the application can fall back to Doodle generation. External service quotas may still prevent generation.
 
-##  Adaptive Teaching
+## Adaptive tutoring and document retrieval
 
-The detected state changes the LLM system instructions:
+The emotion pipeline uses MediaPipe facial landmarks and OpenCV preprocessing. A two-output ResNet18 classifier estimates positive or negative facial states; EAR-based drowsiness detection is separate. These estimates are contextual signals, not reliable measurements of a student's internal emotions. The tutor adjusts explanation style using the available state and conversation context.
 
-| State | Teaching style |
+PDFs are extracted using PyMuPDF, cleaned, chunked and embedded using Sentence Transformers (`all-MiniLM-L6-v2`). Embeddings are stored in PostgreSQL, and NumPy similarity calculations retrieve relevant chunks for the tutor. FAISS is not the active retrieval engine.
+
+## Technology stack
+
+| Layer | Technologies |
 |---|---|
-| **Positive** | Encouraging, engaging and reasonably detailed |
-| **Negative** | Simple language, smaller steps and supportive guidance |
-| **Drowsy** | Concise, high-priority information and short sections |
-| **Neutral** | Balanced explanations with useful examples |
+| Frontend | HTML, CSS, JavaScript, SVG.js, GSAP, Rough.js, Web Speech API |
+| Backend | Python 3.11, FastAPI, Uvicorn, Pydantic, SQLAlchemy |
+| AI | Groq API, GPT-OSS models, vision-assisted SVG analysis |
+| Computer vision | PyTorch, TorchVision, ResNet18, MediaPipe, OpenCV |
+| Retrieval | PyMuPDF, Sentence Transformers, NumPy |
+| Persistence and auth | PostgreSQL, JWT, bcrypt |
+| Speech | Browser SpeechSynthesis, optional ElevenLabs |
+| Local deployment | Docker Compose |
 
-This behavior is implemented in the LLM service. fileciteturn10file0L2-L3
-
-##  Generative AI Layer
-
-The Groq API and `openai/gpt-oss-120b` are used for multiple tasks:
-
-- AI tutoring
-- Learning-topic classification
-- Quiz generation
-- Educational game generation
-- Study-note generation
-
-The topic service uses conversation history, current topic, previous topics and PDF context to classify messages as `none`, `continue`, `new` or `existing`. fileciteturn25file0L2-L3
-
-The LLM service also supports streaming responses. fileciteturn13file1L20-L32
-
-##  PDF / RAG-Style Pipeline
-
-The repository implements a RAG-style document pipeline:
-
-```text
-PDF
- ↓
-PyMuPDF (fitz)
- ↓
-Page-by-page text extraction
- ↓
-Text cleaning
- ↓
-Document-aware chunking
- ├─ target ≈ 1400 characters
- ├─ minimum ≈ 300 characters
- └─ overlap ≈ 250 characters
- ↓
-SentenceTransformer: all-MiniLM-L6-v2
- ↓
-Normalized embeddings
- ↓
-Stored in PostgreSQL PDFChunk records
- ↓
-User question → query embedding
- ↓
-Dot-product similarity
- ↓
-Top-K relevant chunks
- ↓
-Context supplied to LLM
- ↓
-Grounded tutor / quiz / game response
-```
-
-The important architecture detail is that the current implementation calculates similarity directly against embeddings stored in the database using NumPy. **FAISS is present in `requirements.txt`, but it is not currently the active retrieval engine.** fileciteturn20file0L2-L7
-
-##  Educational Games
-
-The game service can use PDF context and the LLM to generate:
-
-- **Hangman**
-- **Crossword**
-
-The generated game data is requested as structured JSON for frontend rendering. fileciteturn21file0L2-L7
-
-##  Text-to-Speech
-
-Two speech approaches exist:
-
-- **ElevenLabs API** in the backend using `eleven_multilingual_v2` and `ELEVENLABS_API_KEY`.
-- **Browser SpeechSynthesis API** in the frontend.
-
-The backend TTS service calls the ElevenLabs API and returns generated audio bytes. fileciteturn24file0L2-L6
-
-##  Authentication & Database
-
-Authentication uses JWT-based authorization and bcrypt password hashing through Passlib. fileciteturn22file13L229-L236
-
-PostgreSQL is accessed through SQLAlchemy ORM. fileciteturn15file0L2-L6
-
-Main persisted concepts include:
-
-```text
-User
- └── Chat Sessions
-      ├── Chat Messages
-      ├── Learning Topics
-      ├── Study Sessions
-      └── Uploaded PDFs
-             └── PDF Chunks + Embeddings
-```
-
-##  Technology Stack
-
-### Frontend
-
-- **HTML5** — UI structure
-- **CSS3** — styling
-- **Vanilla JavaScript** — application logic
-- **Fetch API** — REST communication
-- **MediaDevices API** — camera access
-- **SpeechSynthesis API** — browser TTS
-- **LocalStorage** — client-side token/session state
-
-The frontend uses `navigator.mediaDevices.getUserMedia(...)` for camera access. fileciteturn13file2L36-L45
-
-### Backend
-
-- **Python 3.11**
-- **FastAPI** — REST API
-- **Uvicorn** — ASGI server
-- **Pydantic** — validation/schemas
-- **SQLAlchemy** — ORM
-- **PostgreSQL** — relational database
-- **JWT** — authentication
-- **Passlib + bcrypt** — password hashing
-- **python-dotenv** — environment configuration
-
-FastAPI registers routes for auth, chat, PDF, quiz, emotion, session, game, notes and study functionality. fileciteturn6file0L2-L6
-
-### AI / ML
-
-- **PyTorch** — ML inference
-- **TorchVision** — ResNet18 and image transforms
-- **ResNet18** — facial-state classifier
-- **MediaPipe Face Mesh** — face/eye landmarks
-- **OpenCV** — frame/image processing
-- **NumPy** — numerical calculations and similarity
-- **Sentence Transformers** — semantic embeddings
-- **all-MiniLM-L6-v2** — embedding model
-- **Groq API** — LLM inference
-- **openai/gpt-oss-120b** — configured generative model
-
-### Document / Retrieval
-
-- **PyMuPDF (`fitz`)** — PDF extraction
-- **Sentence Transformers** — embeddings
-- **PostgreSQL** — chunk/embedding persistence
-- **NumPy dot product** — similarity calculation
-
-### Speech
-
-- **ElevenLabs API** — server-side TTS
-- **Web Speech API** — browser TTS
-
-### Deployment
-
-- **Docker** — backend containerization
-- **Python 3.11-slim** — container base image
-
-The Dockerfile installs Linux libraries needed by OpenCV/MediaPipe, installs Python dependencies, exposes port 8000 and starts Uvicorn. fileciteturn9file0L2-L6
-
-##  Repository Structure
+## Repository structure
 
 ```text
 EmoTutor/
-├── backend/
-│   ├── app/
-│   │   ├── auth/
-│   │   │   ├── dependencies.py
-│   │   │   ├── jwt_handler.py
-│   │   │   └── security.py
-│   │   ├── models/
-│   │   │   ├── chat.py
-│   │   │   ├── chat_message.py
-│   │   │   ├── chat_session.py
-│   │   │   ├── config.json
-│   │   │   ├── emotion_model.py
-│   │   │   ├── final_emotion.pth
-│   │   │   ├── learning_topic.py
-│   │   │   ├── pdf.py
-│   │   │   ├── pdf_chunk.py
-│   │   │   ├── schemas.py
-│   │   │   ├── uploaded_pdf.py
-│   │   │   └── user.py
-│   │   ├── routes/
-│   │   │   ├── auth.py
-│   │   │   ├── chat.py
-│   │   │   ├── emotion.py
-│   │   │   ├── game.py
-│   │   │   ├── notes.py
-│   │   │   ├── pdf.py
-│   │   │   ├── quiz.py
-│   │   │   ├── session.py
-│   │   │   ├── study_routes.py
-│   │   │   └── tts.py
-│   │   ├── services/
-│   │   │   ├── emotion_service.py
-│   │   │   ├── game_service.py
-│   │   │   ├── llm_service.py
-│   │   │   ├── pdf_service.py
-│   │   │   ├── quiz_service.py
-│   │   │   ├── topic_service.py
-│   │   │   ├── tutor_service.py
-│   │   │   ├── tts_service.py
-│   │   │   └── vector_db.py
-│   │   ├── config.py
-│   │   ├── database.py
-│   │   └── main.py
-│   ├── Dockerfile
-│   ├── .dockerignore
-│   └── requirements.txt
-├── frontend/
-│   ├── index.html
-│   ├── login.html
-│   ├── script.js
-│   └── styles.css
-└── .gitignore
+  backend/
+    app/
+      auth/          Authentication and authorization
+      models/        Database models and emotion model weights
+      routes/        API endpoints
+      services/      Tutor, retrieval, visual and speech services
+      utils/         Shared utilities
+      config.py      Environment configuration
+      database.py    Database connection
+      main.py        FastAPI application
+    Dockerfile
+    requirements.txt
+  frontend/
+    assets/          Curated diagrams and drawing hand assets
+    index.html       Main learning interface
+    script.js        Application and playback coordination
+    doodle-engine.js
+    doodle-planner.js
+    svg-explainer.js
+    whiteboard-hand.js
+    style.css
+    auth.js
+    login.html
+    signup.html
+    login.css
+  docker-compose.yml
+  .gitignore
+  README.md
 ```
 
-The repository contains a roughly **44.8 MB** trained model file `final_emotion.pth`. fileciteturn17file0L2-L2
+## Getting started (local development)
 
-##  Getting Started
+Prerequisites: Git, Docker with Compose, Python or Node.js for serving the frontend, a modern browser, and a Groq API key. ElevenLabs is optional for backend speech generation. Internet access is needed for external AI services and frontend CDN dependencies.
 
-### Prerequisites
-
-- Python 3.11+
-- PostgreSQL
-- Git
-- Groq API key
-- ElevenLabs API key if using backend TTS
-- Modern browser with camera permission for emotion detection
-
-### 1. Clone
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/sunil-shivanagi/EmoTutor.git
 cd EmoTutor
 ```
 
-### 2. Create virtual environment
+### 2. Configure the backend
 
-```bash
-cd backend
-python -m venv venv
-```
+Create `backend/.env` locally with the following variables. Replace placeholders with your own values.
 
-Windows:
-
-```bash
-venv\Scripts\activate
-```
-
-Linux/macOS:
-
-```bash
-source venv/bin/activate
-```
-
-### 3. Install dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
-### 4. Environment variables
-
-Create `backend/.env`:
-
-```env
+```dotenv
 GROQ_API_KEY=your_groq_api_key
-ELEVENLABS_API_KEY=your_elevenlabs_api_key
-DATABASE_URL=postgresql://username:password@localhost:5432/emotutor
-SECRET_KEY=your_secret_key
+ELEVENLABS_API_KEY=
+DATABASE_URL=postgresql://postgres:postgres@db:5432/emotutor
+SECRET_KEY=replace_with_a_long_random_secret
 ALGORITHM=HS256
 ```
 
-Never commit API keys, passwords or `.env` files.
+The database URL above matches the current **local development** Compose defaults. The `db` hostname is used inside Docker; a backend running directly on the host needs its own reachable database hostname. URL-encode special characters in database passwords. For an existing database volume, use its actual configured password. Never commit `.env` or real credentials.
 
-### 5. PostgreSQL
+### 3. Start the backend and database
 
-Create a PostgreSQL database named `emotutor`, or update `DATABASE_URL` to your database.
-
-### 6. Start backend
-
-From `backend/`:
+From the repository root:
 
 ```bash
-uvicorn app.main:app --reload
+docker compose up -d --build
+docker compose logs -f backend
 ```
 
-API: `http://127.0.0.1:8000`
+API documentation: http://localhost:8000/docs
 
-Swagger/OpenAPI: `http://127.0.0.1:8000/docs`
+### 4. Start the frontend
 
-### 7. Start frontend
-
-From `frontend/`:
+In a separate terminal, from the repository root:
 
 ```bash
-python -m http.server 5500
+cd frontend
+python -m http.server 8081
 ```
 
-Open `http://127.0.0.1:5500` and ensure the frontend API URL points to the backend.
+Alternatively, run `npx http-server -p 8081` from `frontend/`.
 
-##  Docker
+Open http://localhost:8081/login.html, register or sign in, and allow camera access if you want adaptive facial-state features. Localhost or HTTPS is needed for browser camera access.
 
-```bash
-cd backend
-docker build -t emotutor-backend .
-docker run -p 8000:8000 --env-file .env emotutor-backend
-```
+### 5. Try a visual lesson
 
-PostgreSQL still needs to be reachable using `DATABASE_URL`.
+Ask the tutor to explain the structure and function of a neuron, or to explain a simple algorithm using a flowchart. When a diagram is ready, open the whiteboard to view the narrated lesson.
 
-##  Environment Variables
+## Limitations and deployment notes
 
-| Variable | Purpose |
-|---|---|
-| `GROQ_API_KEY` | LLM/AI features |
-| `ELEVENLABS_API_KEY` | Backend text-to-speech |
-| `DATABASE_URL` | PostgreSQL connection |
-| `SECRET_KEY` | JWT security |
-| `ALGORITHM` | JWT algorithm configuration |
+- AI-generated explanations and diagrams may contain inaccuracies; they should be checked against reliable educational sources.
+- Complex Doodle layouts can still have overlapping shapes or imperfect connector placement.
+- Groq and ElevenLabs availability and account quotas affect generation. Browser speech availability depends on the device and browser.
+- Facial-state estimation can be inaccurate and should not be used for consequential judgments about students.
+- The Compose configuration is intended for local development, not public deployment. Before production use, replace default database credentials, restrict network exposure and CORS, disable development reload, use HTTPS and add appropriate resource limits and monitoring.
+- Further work includes automated regression tests, stronger diagram layout, source citations for document-grounded answers and production deployment hardening.
 
-##  Important Implementation Notes
+## Third-party assets
 
-### Emotion model
-
-Do **not** describe the current system as a single 3-class/4-class emotion model. It currently uses a **2-class ResNet18 classifier** plus a separate EAR-based drowsiness detector. fileciteturn7file0L2-L6
-
-### Retrieval
-
-Do **not** claim FAISS is currently the active vector database. `faiss-cpu` exists in the dependency list, but the inspected retrieval implementation performs similarity directly over stored embeddings using NumPy. fileciteturn20file0L2-L7
-
-### LangChain / LangGraph
-
-`langchain` and `langgraph` are present in `requirements.txt`, but the inspected main AI services make direct Groq API calls. Treat LangChain/LangGraph as installed dependencies rather than core architecture unless the active code is changed to use them. fileciteturn5file0L2-L6
-
-### Production CORS
-
-The current FastAPI application allows all origins. For production, restrict CORS to the actual frontend origin. fileciteturn11file0L2-L8
-
-##  Recommended Production Improvements
-
-- Restrict CORS.
-- Add rate limiting for LLM and upload endpoints.
-- Validate uploaded PDF size/type.
-- Add database migrations.
-- Add unit and integration tests.
-- Add structured logging and monitoring.
-- Protect model/API resources against abuse.
-- Consider Git LFS/model storage for the large `.pth` artifact.
-- Add Docker Compose for frontend + backend + PostgreSQL.
-- Add GitHub Actions CI/CD.
-- Add ML evaluation metrics: accuracy, precision, recall, F1 and confusion matrix.
-- Add temporal smoothing/confidence scoring for emotion detection.
-- Add source/page citations to PDF-grounded answers.
-
-##  Future Improvements
-
-- More emotion classes and a better-trained emotion model.
-- More robust temporal drowsiness detection.
-- Dedicated vector database/FAISS if retrieval scale requires it.
-- Better document citation and provenance.
-- Automated testing and CI/CD.
-- Production deployment configuration.
-- Monitoring and analytics for learning outcomes.
+Scientific diagrams and other third-party assets retain their respective licenses. Redistribution requires verification of each asset's original source, license and required attribution. Wikimedia Commons files have individual licensing terms.

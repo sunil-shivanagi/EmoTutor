@@ -1035,52 +1035,269 @@ transform:translateY(0);
 
 
 
-/* Educational whiteboard module (isolated from existing chat styles) */
+/* ================================
+   CHAT + EXPANDABLE WHITEBOARD
+================================ */
+
 .learning-workspace {
-    display: flex; flex: 1 1 0; min-height: 0; min-width: 0; gap: 14px; overflow: hidden;
+    display: flex;
+    flex: 1 1 0;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
 }
+
+/* Chat uses the full available workspace */
 .learning-workspace > .chat-box {
-    flex: 1 1 58%; width: 58%; min-width: 0; min-height: 0; overflow-y: auto;
-    padding: 20px 30px; box-sizing: border-box;
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 20px 30px;
+    box-sizing: border-box;
 }
+
+/* Whiteboard is removed from normal layout,
+   but remains measurable for SVG processing. */
 .whiteboard-panel {
-    flex: 0 1 42%; width: 42%; min-width: 280px; min-height: 0; display: flex; flex-direction: column;
-    background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden;
-    box-shadow: 0 2px 8px rgba(15,23,42,.05);
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100vh;
+    z-index: 1000;
+    background: #fff;
+    overflow-y: auto;
+
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
 }
-.whiteboard-header { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; padding:16px; border-bottom:1px solid #e2e8f0; }
-.whiteboard-header h2 { margin:0 0 5px; color:#0f172a; font-size:17px; }
-.whiteboard-header p { margin:0; color:#64748b; font-size:12px; line-height:1.4; }
-.whiteboard-clear { border:1px solid #cbd5e1; background:#fff; color:#334155; border-radius:7px; padding:6px 9px; cursor:pointer; }
-.whiteboard-results { flex:1; min-height:0; overflow-y:auto; padding:12px; }
-.whiteboard-empty { min-height:220px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; color:#64748b; padding:18px; gap:9px; }
-.whiteboard-empty span { font-size:34px; }
-.whiteboard-empty strong { color:#334155; font-size:15px; }
-.whiteboard-empty p { margin:0; max-width:300px; font-size:13px; line-height:1.5; }
-.whiteboard-card { border:1px solid #e2e8f0; border-radius:10px; overflow:hidden; background:#fff; }
-.whiteboard-media { display:block; width:100%; max-height:360px; object-fit:contain; background:#f1f5f9; }
-.whiteboard-video { width:100%; max-height:360px; background:#0f172a; }
-.whiteboard-card-body { padding:12px; }
-.whiteboard-card-title { margin:0 0 7px; color:#0f172a; font-size:14px; line-height:1.4; overflow-wrap:anywhere; }
-.whiteboard-meta { margin:5px 0; color:#64748b; font-size:12px; line-height:1.4; overflow-wrap:anywhere; }
-.whiteboard-source { color:#2563eb; font-size:12px; text-decoration:none; }
-.whiteboard-source:hover { text-decoration:underline; }
-.whiteboard-controls { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px 12px; border-top:1px solid #e2e8f0; }
-.whiteboard-controls button { border:0; border-radius:8px; background:#2563eb; color:white; padding:8px 10px; cursor:pointer; font-size:12px; }
-.whiteboard-controls button:disabled { background:#cbd5e1; color:#64748b; cursor:not-allowed; }
-.whiteboard-controls span { color:#475569; font-size:12px; }
-.whiteboard-disclaimer { margin:0; padding:0 12px 12px; color:#94a3b8; font-size:10px; line-height:1.4; }
-.whiteboard-loading { color:#64748b; padding:22px 12px; text-align:center; font-size:13px; }
-@media (max-width: 1050px) {
-  .learning-workspace > .chat-box { padding:20px 18px; }
-  .whiteboard-panel { min-width:245px; }
+
+.whiteboard-panel.is-open {
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
 }
+/* Whiteboard header */
+.whiteboard-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 22px;
+    flex-shrink: 0;
+    background: #fff;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.whiteboard-header h2 {
+    margin: 0 0 5px;
+    color: #0f172a;
+    font-size: 19px;
+}
+
+.whiteboard-header p {
+    margin: 0;
+    color: #64748b;
+    font-size: 13px;
+}
+
+.whiteboard-results {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 20px;
+}
+
+.whiteboard-empty {
+    min-height: 220px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    color: #64748b;
+    padding: 18px;
+    gap: 9px;
+}
+
+.whiteboard-empty span {
+    font-size: 34px;
+}
+
+.whiteboard-empty strong {
+    color: #334155;
+    font-size: 15px;
+}
+
+.whiteboard-empty p {
+    margin: 0;
+    max-width: 400px;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.whiteboard-clear {
+    border: 1px solid #cbd5e1;
+    background: #fff;
+    color: #334155;
+    border-radius: 8px;
+    padding: 9px 13px;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.whiteboard-controls {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 20px;
+    background: #fff;
+    border-top: 1px solid #e2e8f0;
+    flex-shrink: 0;
+}
+
+.whiteboard-controls button {
+    border: 0;
+    border-radius: 8px;
+    background: #2563eb;
+    color: white;
+    padding: 9px 14px;
+    cursor: pointer;
+}
+
+.whiteboard-controls button:disabled {
+    background: #cbd5e1;
+    color: #64748b;
+    cursor: not-allowed;
+}
+
+.whiteboard-controls span {
+    color: #475569;
+    font-size: 13px;
+}
+
+.whiteboard-disclaimer {
+    margin: 0;
+    padding: 8px 20px 12px;
+    background: #fff;
+    color: #94a3b8;
+    font-size: 11px;
+}
+
+/* ================================
+   VISUAL STATUS STRIP
+================================ */
+
+.visual-status-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+    padding: 8px 14px;
+    margin-top: 10px;
+    flex-shrink: 0;
+
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+
+    transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.visual-status-indicator {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: #94a3b8;
+}
+
+.visual-status-text {
+    flex: 1;
+    color: #475569;
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+/* Preparing: orange */
+.visual-status-bar[data-state="preparing"] {
+    background: #fff7ed;
+    border-color: #fed7aa;
+}
+
+.visual-status-bar[data-state="preparing"] .visual-status-indicator {
+    background: #f59e0b;
+    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.15);
+}
+
+/* Ready: green */
+.visual-status-bar[data-state="ready"] {
+    background: #f0fdf4;
+    border-color: #bbf7d0;
+}
+
+.visual-status-bar[data-state="ready"] .visual-status-indicator {
+    background: #16a34a;
+    box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.12);
+}
+
+/* Error: red */
+.visual-status-bar[data-state="error"] {
+    background: #fef2f2;
+    border-color: #fecaca;
+}
+
+.visual-status-bar[data-state="error"] .visual-status-indicator {
+    background: #dc2626;
+}
+
+.open-whiteboard-btn {
+    border: none;
+    border-radius: 8px;
+    padding: 9px 14px;
+    background: #16a34a;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.open-whiteboard-btn:hover {
+    background: #15803d;
+}
+
+.open-whiteboard-btn[hidden] {
+    display: none !important;
+}
+
+/* Responsive */
 @media (max-width: 760px) {
-  .learning-workspace { flex-direction:column; overflow-y:auto; }
-  .learning-workspace > .chat-box { flex:0 0 55%; width:100%; min-height:260px; }
-  .whiteboard-panel { flex:0 0 auto; width:100%; min-width:0; min-height:320px; }
-  .whiteboard-results { max-height:440px; }
+    .learning-workspace > .chat-box {
+        padding: 16px;
+    }
+
+    .whiteboard-header {
+        padding: 13px;
+    }
+
+    .whiteboard-results {
+        padding: 12px;
+    }
+
+    .visual-status-bar {
+        gap: 8px;
+        padding: 8px 10px;
+    }
+
+    .visual-status-text {
+        font-size: 12px;
+    }
 }
+
 
 /* Scribe-style Class 10 demo */
 .scribe-demo{background:#fffefa;border:1px solid #e7e2d6;border-radius:12px;overflow:hidden;color:#182230}
@@ -1097,3 +1314,274 @@ transform:translateY(0);
 @keyframes scribe-draw{to{stroke-dashoffset:0;opacity:1}}@keyframes scribe-fade{to{opacity:1}}
 .scribe-caption{padding:9px 14px 4px;border-top:1px solid #eee8dc}.scribe-caption span{font-size:10px;color:#64748b;font-weight:700}.scribe-caption p{min-height:44px;margin:5px 0 7px;font-size:13px;line-height:1.5;color:#253248}
 .scribe-controls{display:flex;gap:7px;padding:8px 12px 12px}.scribe-controls button{border:1px solid #d4dbe6;border-radius:8px;background:#fff;padding:8px 10px;font-size:11px;color:#24344d;cursor:pointer}.scribe-controls button:first-child{background:#245ed0;color:#fff;border-color:#245ed0}.scribe-controls button:disabled{opacity:.5;cursor:not-allowed}.scribe-note{font-size:10px;line-height:1.4;color:#8993a3;margin:0;padding:0 13px 12px}
+
+
+
+/* Original SVG explanation lesson */
+.svg-lesson {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.svg-lesson-diagram-panel {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 12px;
+}
+
+.svg-lesson-heading {
+    margin: 0 0 10px;
+    color: #172033;
+    font-size: 16px;
+}
+
+.svg-lesson-diagram {
+    display: block;
+    width: 100%;
+    max-height: 430px;
+    object-fit: contain;
+}
+
+.svg-lesson-explanation {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 14px;
+}
+
+.svg-step-number {
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 700;
+    margin: 0 0 7px;
+}
+
+.svg-lesson-explanation h3 {
+    color: #172033;
+    font-size: 16px;
+    margin: 0 0 8px;
+}
+
+.svg-step-focus {
+    color: #2563eb;
+    font-size: 12px;
+    font-weight: 600;
+    margin: 0 0 8px;
+}
+
+.svg-step-text {
+    color: #334155;
+    font-size: 13px;
+    line-height: 1.65;
+    margin: 0;
+}
+
+.svg-step-controls {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+.svg-step-controls button {
+    border: 0;
+    border-radius: 8px;
+    background: #2563eb;
+    color: #ffffff;
+    padding: 8px 12px;
+    cursor: pointer;
+}
+
+.svg-step-controls button:disabled {
+    background: #cbd5e1;
+    color: #64748b;
+    cursor: not-allowed;
+}
+
+.svg-step-controls span {
+    color: #475569;
+    font-size: 12px;
+}
+
+.svg-measurement-stage {
+    position: absolute;
+    left: -100000px;
+    top: 0;
+    width: 900px;
+    visibility: visible;
+    pointer-events: none;
+}
+
+
+
+/* ===== EmoTutor whiteboard overlay ===== */
+
+.learning-workspace {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+}
+
+.learning-workspace > .chat-box {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
+}
+
+/* Status remains visible below chat */
+.visual-status-bar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 16px;
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    margin-top: 8px;
+    font-size: 13px;
+}
+
+.visual-status-indicator {
+    width: 9px;
+    height: 9px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: #94a3b8;
+}
+
+.visual-status-bar[data-state="preparing"] .visual-status-indicator {
+    background: #f59e0b;
+}
+
+.visual-status-bar[data-state="ready"] .visual-status-indicator {
+    background: #16a34a;
+}
+
+.visual-status-bar[data-state="error"] .visual-status-indicator {
+    background: #dc2626;
+}
+
+.visual-status-text {
+    flex: 1;
+}
+
+.open-whiteboard-btn {
+    border: 0;
+    border-radius: 8px;
+    padding: 9px 14px;
+    background: #2563eb;
+    color: white;
+    cursor: pointer;
+}
+
+.open-whiteboard-btn[hidden] {
+    display: none !important;
+}
+
+/* Full-screen overlay, hidden until opened */
+#whiteboard-panel {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    box-sizing: border-box;
+    padding: 24px;
+    overflow-y: auto;
+    background: #f8fafc;
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(8px);
+    transition: opacity .2s ease, transform .2s ease, visibility .2s;
+}
+
+#whiteboard-panel.is-open {
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+}
+
+.whiteboard-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-shrink: 0;
+}
+
+.whiteboard-results {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 20px 0;
+}
+
+.whiteboard-controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    flex-shrink: 0;
+}
+
+@media (max-width: 700px) {
+    #whiteboard-panel {
+        padding: 14px;
+    }
+
+    .visual-status-bar {
+        flex-wrap: wrap;
+    }
+
+    .whiteboard-header {
+        align-items: flex-start;
+    }
+}
+
+
+
+/* Shared SVG + Doodle rendering stage */
+
+.svg-lesson-stage {
+    position: relative;
+    width: 100%;
+    isolation: isolate;
+    overflow: hidden;
+}
+
+.svg-lesson-stage > .svg-lesson-diagram {
+    position: relative;
+    z-index: 1;
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.svg-lesson-stage > .doodle-stage {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+/* Shared visual lesson integration */
+#whiteboard-panel [hidden], #retry-visual[hidden] { display:none !important; }
+#whiteboard-panel .ai-doodle-controls { display:flex; gap:10px; padding:12px 16px; }
+#whiteboard-panel .ai-doodle-controls button { padding:9px 15px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; color:#1e293b; cursor:pointer; }
+#whiteboard-panel .ai-doodle-controls button:disabled { opacity:.5; cursor:default; }
+#whiteboard-panel .ai-doodle-teaching { padding:12px 16px; }
+.visual-status-bar[data-state="error"] { border-color:#fecaca; background:#fff7f7; }
+.visual-status-bar[data-state="preparing"] { border-color:#fde68a; background:#fffbeb; }

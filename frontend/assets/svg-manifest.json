@@ -1,0 +1,16 @@
+{
+  "diagrams": [
+    {
+      "id": "neuron",
+      "title": "Neuron: Structure and Function",
+      "url": "assets/test-neuron-bioicons.svg",
+      "description": "Structure of a neuron (nerve cell) with its identifiable parts."
+    },
+    {
+      "id": "plantCell",
+      "title": "Plant Cell: Structure and Function",
+      "url": "assets/test-plant-cell.svg",
+      "description": "Structure of a plant cell with its identifiable organelles."
+    }
+  ]
+}

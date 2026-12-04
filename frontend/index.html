@@ -70,30 +70,74 @@
             Logout
         </button>
         <!-- Chat + educational whiteboard workspace -->
-        <div class="learning-workspace">
-            <div id="chat-box" class="chat-box">
-                <div class="welcome">
-                    <h2>Hello! I'm your AI Tutor</h2>
-                    <p>I detect how you're feeling and adapt explanations.</p>
-                </div>
-            </div>
-
-            <aside id="whiteboard-panel" class="whiteboard-panel" aria-label="Educational whiteboard">
-                <div class="whiteboard-header">
-                    <div><h2>Learning Whiteboard</h2><p id="whiteboard-status">Choose a topic for a scribe-style lesson.</p></div>
-                    <button type="button" id="whiteboard-clear" class="whiteboard-clear" title="Clear visuals">Clear</button>
-                </div>
-                <div id="whiteboard-results" class="whiteboard-results" aria-live="polite">
-                    <div class="whiteboard-empty"><span>🎓</span><strong>Your visual learning space</strong><p>The whiteboard draws curated Science diagrams step by step. Current lessons: Photosynthesis and Reflex Arc. Unrelated web images are not used as a fallback.</p></div>
-                </div>
-                <div class="whiteboard-controls">
-                    <button type="button" id="whiteboard-prev" disabled>← Previous</button>
-                    <span id="whiteboard-counter">0 / 0</span>
-                    <button type="button" id="whiteboard-next" disabled>Next →</button>
-                </div>
-                <p class="whiteboard-disclaimer">Curated SVG strokes + browser narration. Generated EmoTutor audio synchronization is the next integration milestone.</p>
-            </aside>
+        
+<div class="learning-workspace">
+    <div id="chat-box" class="chat-box">
+        <div class="welcome">
+            <h2>Hello! I'm your AI Tutor</h2>
+            <p>I detect how you're feeling and adapt explanations.</p>
         </div>
+    </div>
+
+    <!-- Always-visible visual status -->
+    <div id="visual-status-bar"
+         class="visual-status-bar"
+         data-state="idle" role="status">
+        <span class="visual-status-indicator"></span>
+        <span id="whiteboard-status" class="visual-status-text">
+            No diagram prepared yet. Ask a question to generate one.
+        </span>
+        <button type="button"
+                id="open-whiteboard"
+                class="open-whiteboard-btn"
+                hidden>
+            View Diagram →
+        </button>
+        <button type="button" id="retry-visual" class="open-whiteboard-btn" hidden>Retry visual</button>
+    </div>
+
+    <!-- One whiteboard panel only -->
+    <aside id="whiteboard-panel"
+           class="whiteboard-panel"
+           role="dialog"
+           aria-modal="true"
+           aria-label="Educational whiteboard"
+           aria-hidden="true" inert>
+
+        <div class="whiteboard-header">
+            <div>
+                <h2>Learning Whiteboard</h2>
+                <p>Explore your diagram and follow the visual explanation step by step.</p>
+            </div>
+            <button type="button"
+                    id="close-whiteboard"
+                    class="whiteboard-clear">
+                ✕ Close
+            </button>
+        </div>
+
+        <div id="whiteboard-results"
+             class="whiteboard-results"
+             aria-live="polite">
+            <div class="whiteboard-empty">
+                <span>🎓</span>
+                <strong>Your visual learning space</strong>
+                <p>Your generated diagram and teaching steps will appear here.</p>
+            </div>
+        </div>
+
+        <div class="whiteboard-controls" hidden>
+            <button type="button" id="whiteboard-prev" disabled>← Previous</button>
+            <span id="whiteboard-counter">0 / 0</span>
+            <button type="button" id="whiteboard-next" disabled>Next →</button>
+        </div>
+
+        <p class="whiteboard-disclaimer">
+            Follow the highlighted components and explanations to understand the diagram.
+        </p>
+    </aside>
+</div>
+
 
 
         <!-- Quiz Button (hidden until PDF uploaded) — INSIDE .main -->
@@ -498,9 +542,12 @@ href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-d
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@svgdotjs/svg.js@3.2.4/dist/svg.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/roughjs@4.6.6/bundled/rough.js"></script>
-<script src="doodle-engine.js"></script>
+<script src="whiteboard-hand.js?v=1"></script>
+<script src="doodle-engine.js?v=hand1"></script>
 <script src="doodle-planner.js"></script>
-<script src="script.js"></script>
+<script src="svg-explainer.js?v=hand1"></script>
+<script src="script.js?v=hand1"></script>
+
 
 <!-- Animation timeline and movement -->
 

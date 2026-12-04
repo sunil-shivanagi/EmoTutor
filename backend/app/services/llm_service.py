@@ -1,4 +1,6 @@
-from groq import Groq
+from groq import Groq, RateLimitError
+from app.services.visual_rate_limit import complete
+import os
 
 from app.config import GROQ_API_KEY
 
@@ -6,6 +8,29 @@ import re
 
 
 client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
+
+
+# Only tutor replies use fallback; other services keep the shared client.
+CHAT_MODELS = tuple(dict.fromkeys(filter(None, (
+    "openai/gpt-oss-120b",
+    os.getenv("GROQ_CHAT_FALLBACK_MODEL", "openai/gpt-oss-20b").strip(),
+))))
+
+
+def _chat_complete(**kwargs):
+    last_error = None
+    for model in CHAT_MODELS:
+        try:
+            response = complete(client.with_options(max_retries=0, timeout=30.0),
+                                model=model, **kwargs)
+            print(f"TUTOR MODEL: {model}", flush=True)
+            return response
+        except RateLimitError as exc:
+            if "request too large" in str(exc).lower():
+                raise
+            last_error = exc
+            print(f"TUTOR MODEL RATE LIMITED: {model}", flush=True)
+    raise last_error
 
 
 # =========================================================
@@ -173,9 +198,7 @@ def generate_reply(messages: list, emotion: str = "neutral") -> str:
 
     try:
 
-        response = client.chat.completions.create(
-
-            model="openai/gpt-oss-120b",
+        response = _chat_complete(
 
             messages=conversation,
 
@@ -191,7 +214,7 @@ def generate_reply(messages: list, emotion: str = "neutral") -> str:
         print("Groq generate_reply failed:", repr(e))
         message = str(e).lower()
         if "rate_limit" in message or "tokens per minute" in message or "rate limit" in message:
-            raise RuntimeError("Groq rate limit reached. Please wait a minute and send a shorter question.") from e
+            raise RuntimeError("Tutor models are rate limited. Please wait for the provider quota to recover.") from e
         raise RuntimeError("Groq could not generate a response. Check the backend terminal and GROQ_API_KEY.") from e
 
 
@@ -225,9 +248,7 @@ def generate_reply_stream(
 
     try:
 
-        response = client.chat.completions.create(
-
-            model="openai/gpt-oss-120b",
+        response = _chat_complete(
 
             messages=conversation,
 

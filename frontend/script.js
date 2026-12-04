@@ -16,6 +16,20 @@ let currentLearningTopic = null;
 let whiteboardItems = [];
 let whiteboardIndex = 0;
 let whiteboardSearchController = null;
+let visualEpoch = 0;
+let visualRetry = null;
+let visualPlayback = null;
+function resetVisualLesson() {
+    visualPlayback?.stop();
+    visualPlayback = null;
+    visualEpoch++;
+    whiteboardSearchController?.abort();
+    whiteboardSearchController = null;
+    window.EmoTutorSVG?.cancel?.();
+    closeWhiteboard();
+    visualRetry = null;
+    clearWhiteboard();
+}
 
 function escapeWhiteboardHTML(value) {
     return String(value ?? "").replace(/[&<>\"']/g, ch => ({
@@ -27,14 +41,43 @@ function clearWhiteboard() {
     whiteboardItems = [];
     whiteboardIndex = 0;
     const results = document.getElementById("whiteboard-results");
-    if (results) results.innerHTML = '<div class="whiteboard-empty"><span>🎓</span><strong>Your visual learning space</strong><p>Choose a supported animated lesson: Photosynthesis or Reflex Arc.</p></div>';
-    setWhiteboardStatus("Choose a supported animated lesson.");
+    if (results) results.innerHTML = '<div class="whiteboard-empty"><span>🎓</span><strong>Your visual learning space</strong><p>Ask a question to prepare a visual lesson.</p></div>';
+    setWhiteboardStatus("No diagram prepared yet.", "idle");
     updateWhiteboardControls();
 }
 
-function setWhiteboardStatus(message) {
+function setWhiteboardStatus(message, state = null) {
     const status = document.getElementById("whiteboard-status");
-    if (status) status.textContent = message;
+    const statusBar = document.getElementById("visual-status-bar");
+    const openButton = document.getElementById("open-whiteboard");
+
+    if (status) {
+        status.textContent = message;
+    }
+
+    if (!statusBar) return;
+
+    // Determine the visual status if a state wasn't supplied.
+    if (!state) {
+        if (/ready|completed|curated animated lesson/i.test(message)) {
+            state = "ready";
+        } else if (/unavailable|could not|failed|error/i.test(message)) {
+            state = "error";
+        } else if (/choose|no diagram prepared/i.test(message)) {
+            state = "idle";
+        } else {
+            state = "preparing";
+        }
+    }
+
+    statusBar.dataset.state = state;
+    const retry = document.getElementById("retry-visual");
+    if (retry) retry.hidden = state !== "error" || !visualRetry;
+
+    // The open button appears only after a lesson is successfully prepared.
+    if (openButton) {
+        openButton.hidden = state !== "ready";
+    }
 }
 
 function updateWhiteboardControls() {
@@ -44,6 +87,39 @@ function updateWhiteboardControls() {
     if (prev) prev.disabled = whiteboardItems.length < 2 || whiteboardIndex <= 0;
     if (next) next.disabled = whiteboardItems.length < 2 || whiteboardIndex >= whiteboardItems.length - 1;
     if (counter) counter.textContent = whiteboardItems.length ? `${whiteboardIndex + 1} / ${whiteboardItems.length}` : "0 / 0";
+}
+
+function openWhiteboard() {
+    const panel = document.getElementById('whiteboard-panel');
+
+    if (!panel) {
+        console.error('Whiteboard panel not found');
+        return;
+    }
+
+    if (document.getElementById("visual-status-bar")?.dataset.state !== "ready") return;
+    panel.inert = false;
+    panel.classList.add('is-open');
+    panel.setAttribute('aria-hidden', 'false');
+    document.getElementById('close-whiteboard')?.focus();
+    stopAudioPlayback();
+    window.EmoTutorHand?.resume();
+    visualPlayback?.open();
+}
+function closeWhiteboard() {
+    const panel = document.getElementById('whiteboard-panel');
+
+    if (!panel) return;
+
+    if (panel.contains(document.activeElement)) {
+        const opener = document.getElementById('open-whiteboard');
+        (opener && !opener.hidden ? opener : document.getElementById('user-input'))?.focus();
+    }
+    visualPlayback?.stop();
+    window.EmoTutorHand?.pause();
+    panel.inert = true;
+    panel.classList.remove('is-open');
+    panel.setAttribute('aria-hidden', 'true');
 }
 
 function renderWhiteboardItem() {
@@ -235,10 +311,35 @@ function runScribeLesson() {
 }
 
 function mountScribeLesson(lessonKey = "reflex arc") {
-  currentScribeLesson = lessonKey;
-  const results = document.getElementById('whiteboard-results'); if (!results) return;
-  results.innerHTML = scribeMarkup(lessonKey); resetScribeDrawing();
-  document.getElementById('whiteboard-status').textContent = `Curated animated lesson · ${SCRIBE_LESSONS[lessonKey].title}`;
+    currentScribeLesson = lessonKey;
+
+    const results = document.getElementById("whiteboard-results");
+    if (!results) return;
+
+    try {
+        results.innerHTML = scribeMarkup(lessonKey);
+        resetScribeDrawing();
+
+        setWhiteboardStatus(
+            `Diagram ready — ${SCRIBE_LESSONS[lessonKey].title}. Open the whiteboard to explore it.`,
+            "ready"
+        );
+
+        document.getElementById("whiteboard-counter").textContent = "SCRIBE DEMO";
+        document.getElementById("whiteboard-prev").disabled = true;
+        document.getElementById("whiteboard-next").disabled = true;
+
+        // Keep your existing play, pause and restart event listeners here.
+
+    } catch (error) {
+        console.error("Scribe lesson preparation failed:", error);
+
+        setWhiteboardStatus(
+            "The diagram could not be prepared. You can retry.",
+            "error"
+        );
+    }
+
   document.getElementById('whiteboard-counter').textContent = 'SCRIBE DEMO';
   document.getElementById('whiteboard-prev').disabled = true; document.getElementById('whiteboard-next').disabled = true;
   document.getElementById('scribe-play').addEventListener('click', () => {
@@ -261,41 +362,45 @@ function mountScribeLesson(lessonKey = "reflex arc") {
 }
 
 
-async function generateAIDrawingPlan(explanation) {
+
+async function generateAIDrawingPlan(topic, explanation, signal) {
+    const current = () => !signal?.aborted;
+    if (!current()) return false;
     const results = document.getElementById("whiteboard-results");
 
-    if (!results || !explanation?.trim()) return;
+    if (!results || !explanation?.trim()) return false;
 
     if (!window.EmoDoodle || !window.EmoDoodlePlanner) {
         console.error("Doodle engine or planner is not loaded.");
         setWhiteboardStatus("AI drawing engine is unavailable.");
-        return;
+        return false;
     }
 
     try {
-        setWhiteboardStatus("Generating an AI whiteboard drawing...");
+        setWhiteboardStatus("Generating an AI whiteboard lesson...");
 
         results.innerHTML = `
             <div class="whiteboard-empty">
-                <strong>Preparing your diagram...</strong>
-                <p>Generating drawing actions for this explanation.</p>
+                <strong>Preparing your lesson...</strong>
+                <p>Generating drawing actions and explanations.</p>
             </div>
         `;
 
-        const response = await fetch(
-            `${API_URL}/visuals/drawing-plan`,
-            {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Authorization": `Bearer ${getToken()}`
-                },
-                body: JSON.stringify({
-                    explanation: explanation.slice(0, 3500)
-                })
-            }
-        );
-
+        const response = await fetch(`${API_URL}/visuals/drawing-plan`, {
+            signal: visualRequestSignal(signal, 45000),
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${getToken()}`
+            },
+            body: JSON.stringify({
+                topic: String(topic || "").slice(0, 500),
+                explanation: explanation.slice(0, 3500),
+                student_level: "Class 10 CBSE",
+                 learning_objective: `Teach ${String(topic).slice(0,500)} visually, introducing its important scientific components and explaining their relationships.`
+            })
+    });
+    
         if (!response.ok) {
             throw new Error(
                 `Drawing API returned HTTP ${response.status}: ${await response.text()}`
@@ -303,9 +408,16 @@ async function generateAIDrawingPlan(explanation) {
         }
 
         const data = await response.json();
+        const plan = data.plan;
+        if (!current()) return false;
 
-        if (!data.success || !Array.isArray(data.plan?.actions)) {
-            throw new Error("The API returned an invalid drawing plan.");
+        if (
+            !data.success ||
+            !Array.isArray(plan?.actions) ||
+            !Array.isArray(plan?.steps) ||
+            plan.steps.length === 0
+        ) {
+            throw new Error("The API returned an invalid teaching plan.");
         }
 
         results.innerHTML = `
@@ -315,7 +427,9 @@ async function generateAIDrawingPlan(explanation) {
                         <span class="scribe-kicker">AI-GENERATED WHITEBOARD</span>
                         <h3>Visual explanation</h3>
                     </div>
-                    <span class="scribe-live" id="ai-doodle-status">DRAWING</span>
+                    <span class="scribe-live" id="ai-doodle-status">
+                        READY
+                    </span>
                 </div>
 
                 <div id="ai-doodle-stage"
@@ -324,102 +438,370 @@ async function generateAIDrawingPlan(explanation) {
                             border-radius:12px;background:#fff;">
                 </div>
 
-                <p id="ai-doodle-message" class="scribe-note">
-                    Your diagram is being drawn step by step.
-                </p>
+                <div class="ai-doodle-teaching">
+                    <h4 id="ai-doodle-step-title">
+                        Ready to learn?
+                    </h4>
 
-                <button type="button" id="ai-doodle-replay">
-                    ↺ Replay drawing
+                    <p id="ai-doodle-message" class="scribe-note">
+                        Press Start lesson to watch the diagram being drawn
+                        and hear its explanation.
+                    </p>
+
+                    <p id="ai-doodle-progress" class="scribe-note">
+                        0 / ${plan.steps.length} steps
+                    </p>
+                </div>
+
+                <div class="ai-doodle-controls">
+                    <button type="button" id="ai-doodle-start">
+                        Start lesson
+                    </button>
+
+                    <button type="button" id="ai-doodle-replay">
+                        Replay lesson
+                    </button>
+                </div>
+
+                <button type="button" id="ai-doodle-voice"
+                        style="display:none;">
+                    Narration
                 </button>
             </section>
         `;
 
         const stage = document.getElementById("ai-doodle-stage");
+        const status = document.getElementById("ai-doodle-status");
+        const title = document.getElementById("ai-doodle-step-title");
+        const message = document.getElementById("ai-doodle-message");
+        const progress = document.getElementById("ai-doodle-progress");
+        const startButton = document.getElementById("ai-doodle-start");
+        const replayButton = document.getElementById("ai-doodle-replay");
+        const voiceButton = document.getElementById("ai-doodle-voice");
+
+        let lessonRunning = false;
+        let nextStep = 0, drawnStep = -1, completed = false, paused = true;
+        let narrationController = null, resumePending = false;
+        const pauseLesson = () => { window.EmoTutorHand?.pause(); paused = true; resumePending = false; narrationController?.abort(); startButton.textContent = 'Resume lesson'; };
+        visualPlayback = {open: () => { if (!completed) { paused = false; if (lessonRunning) resumePending = true; else void runLesson(); } }, stop: pauseLesson};
+        signal?.addEventListener("abort", () => window.EmoTutorVoice?.stop(voiceButton), {once:true});
+
+        async function runLesson() {
+            if (lessonRunning || !current()) return;
+
+            window.EmoTutorHand?.resume();
+            lessonRunning = true;
+            paused = false;
+            startButton.disabled = false;
+            startButton.textContent = "Pause lesson";
+            replayButton.disabled = true;
+
+            try {
+                window.EmoTutorVoice?.stop(voiceButton);
+                if (drawnStep < 0) window.EmoDoodle.init(stage);
+
+                status.textContent = "TEACHING";
+                title.textContent = "Let's begin!";
+                message.textContent = "Building the diagram...";
+
+                for (let i = nextStep; i < plan.steps.length; i++) {
+                    if (paused) return;
+                    const step = plan.steps[i];
+
+                    title.textContent = step.title;
+                    message.textContent = "Drawing this part...";
+
+                    if (!current()) return;
+                    if (drawnStep !== i) { await window.EmoDoodlePlanner.playStep(plan, step, signal); drawnStep = i; }
+                    if (!current()) return;
+
+                    message.textContent = step.explanation;
+                    progress.textContent =
+                        `${i + 1} / ${plan.steps.length} steps`;
+
+                    // Wait until the MP3 narration finishes before
+                    // advancing to the next teaching step.
+                    if (paused) return;
+                    narrationController = new AbortController();
+                    await playAudio(step.explanation, voiceButton, {signal: AbortSignal.any([signal, narrationController.signal].filter(Boolean)), onEnded: () => {}, browserFirst: true});
+                    if (paused || narrationController.signal.aborted || !current()) return;
+                    nextStep = i + 1;
+                    if (!current()) return;
+                }
+
+                completed = true;
+                status.textContent = "COMPLETE";
+                title.textContent = "Lesson complete!";
+                message.textContent =
+                    "You've completed the visual explanation.";
+
+                startButton.hidden = true;
+                setWhiteboardStatus("AI-generated lesson completed.", "ready");
+
+            } catch (error) {
+                if (!current()) return;
+                console.error("AI doodle lesson failed:", error);
+                status.textContent = "ERROR";
+                paused = true;
+                resumePending = false;
+                nextStep = 0;
+                drawnStep = -1;
+                narrationController?.abort();
+                message.textContent = "The lesson encountered a problem. Start again to rebuild the diagram.";
+            } finally {
+                lessonRunning = false;
+                if (!paused && !completed && current() && resumePending) { resumePending = false; queueMicrotask(runLesson); }
+                startButton.disabled = false;
+                replayButton.disabled = false;
+                startButton.textContent = paused ? "Resume lesson" : "Start lesson";
+            }
+        }
+
+        startButton.addEventListener("click", () => {
+            if (lessonRunning) pauseLesson(); else { paused = false; void runLesson(); }
+        });
+
+        replayButton.addEventListener("click", () => {
+            nextStep = 0; drawnStep = -1; completed = false; startButton.hidden = false;
+            void runLesson();
+        });
 
         window.EmoDoodle.init(stage);
 
-        await window.EmoDoodlePlanner.play(data.plan);
-
-        const status = document.getElementById("ai-doodle-status");
-        const message = document.getElementById("ai-doodle-message");
-
-        if (status) status.textContent = "COMPLETE";
-        if (message) message.textContent =
-            `Drawing completed: ${data.plan.actions.length} actions.`;
-
-        setWhiteboardStatus("AI-generated diagram ready.");
-
-        document.getElementById("ai-doodle-replay")
-            ?.addEventListener("click", async () => {
-                try {
-                    window.EmoDoodle.init(stage);
-                    if (status) status.textContent = "DRAWING";
-                    await window.EmoDoodlePlanner.play(data.plan);
-                    if (status) status.textContent = "COMPLETE";
-                } catch (error) {
-                    console.error("Drawing replay failed:", error);
-                }
-            });
+        setWhiteboardStatus("AI-generated lesson ready.", "ready");
+        return true;
 
     } catch (error) {
-        console.error("AI whiteboard error:", error);
-        setWhiteboardStatus("Could not generate the AI diagram.");
+    if (!current()) return false;
+    console.error("AI Drawing Plan Generation Failed:", error);
+    setWhiteboardStatus("Visual lesson unavailable. Your chat explanation is unaffected.", "error");
+    const statusBar = document.querySelector(".visual-status-bar");
 
+    if (statusBar) {
+    statusBar.dataset.state = "error";
+    }
 
-results.innerHTML = `
-    <div class="whiteboard-empty">
-        <strong>Diagram temporarily unavailable</strong>
-        <p>Your chat explanation is unaffected. You can retry the diagram.</p>
-        <button type="button" id="ai-doodle-retry">Try again</button>
-    </div>
-`;
+        results.innerHTML = `
+            <div class="whiteboard-empty">
+                <strong>Diagram temporarily unavailable</strong>
+                <p>Your chat explanation is unaffected. You can retry.</p>
+                <button type="button" id="ai-doodle-retry">
+                    Try again
+                </button>
+            </div>
+        `;
 
-document.getElementById("ai-doodle-retry")
-    ?.addEventListener("click", () => {
-        void generateAIDrawingPlan(explanation);
-    });
-
-
-
-
+        document.getElementById("ai-doodle-retry")
+            ?.addEventListener("click", () => {
+                void generateAIDrawingPlan(topic, explanation, signal);
+            });
+        return false;
     }
 }
 
+
+async function selectVisualMode(question, explanation, signal) {
+    try {
+        await Promise.race([window.EmoTutorSVG?.ready?.(), new Promise(resolve => setTimeout(resolve, 5000))]);
+        if (signal?.aborted) return {mode:"unknown"};
+        const catalog = window.EmoTutorSVG?.getCatalog?.() || {};
+        const response = await fetch(`${API_URL}/visuals/select-visual`, {
+            signal: visualRequestSignal(signal, 15000),
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${getToken()}`
+            },
+            body: JSON.stringify({
+                question: question.slice(0, 1000),
+                explanation: explanation.slice(0, 3000),
+                catalog
+            })
+        });
+
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+
+        const data = await response.json();
+
+        return data.selection || {
+            mode: "unknown",
+            reason: "empty_router_response"
+        };
+
+    } catch (error) {
+        console.warn(
+            "Visual router failed. Continuing with SVG fallbacks:",
+            error
+        );
+
+        return {
+            mode: "unknown",
+            reason: "router_unavailable"
+        };
+    }
+}
+
+async function findRemoteSVG(question, explanation, signal) {
+    try {
+        const response = await fetch(`${API_URL}/visuals/find-svg`, {
+            signal: visualRequestSignal(signal, 45000),
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${getToken()}`
+            },
+            body: JSON.stringify({
+                question: question.slice(0, 1000),
+                explanation: explanation.slice(0, 3000)
+            })
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        console.log("find-svg:", data.query, "| reason:", data.reason);
+        return data.selection || null;
+    } catch (error) {
+        console.warn("SVG retrieval unavailable:", error);
+        return null;
+    }
+}
+
+
+
+
+function findLocalSVGForTopic(question, explanation) {
+    const catalog = window.EmoTutorSVG?.getCatalog?.() || {};
+    const topic = `${question} ${explanation}`.toLowerCase();
+
+    const neuronId = Object.keys(catalog).find(
+        id => /neuron/i.test(id)
+    );
+
+    const plantCellId = Object.keys(catalog).find(
+        id => /plant.?cell/i.test(id)
+    );
+
+    const neuralTopic =
+        /\b(neuron|neurons|nerve|axon|dendrit\w*|myelin|node of ranvier|action potential|synap\w*|neurotransmitter|vesicle)\b/i;
+
+    const plantTopic =
+        /\b(plant cell|plant cells|chloroplast|cell wall|plant organelle)\b/i;
+
+    if (plantCellId && plantTopic.test(topic)) {
+        return plantCellId;
+    }
+
+    if (neuronId && neuralTopic.test(topic)) {
+        return neuronId;
+    }
+
+    return null;
+}
+
+
+function visualRequestSignal(signal, ms) {
+    const timeout = AbortSignal.timeout(ms);
+    return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+async function presentRoutedVisual(question, explanation, signal) {
+    const current = () => !signal.aborted;
+    setWhiteboardStatus("Selecting a visual teaching strategy...", "preparing");
+    const selection = await selectVisualMode(question, explanation, signal);
+    if (!current()) return;
+    console.log("Visual router:", selection);
+    const options = {signal};
+    if (selection.mode === "svg" && selection.diagram_id) {
+        try {
+            if (await window.EmoTutorSVG?.startDiagram(selection.diagram_id, options)) return;
+        } catch (error) { console.warn("Curated SVG failed", error); }
+    }
+    if (!current()) return;
+    if (selection.mode !== "doodle" && window.EmoTutorSVG?.startRemote) {
+        setWhiteboardStatus("Searching scientific SVG libraries...", "preparing");
+        const found = await findRemoteSVG(question, explanation, signal);
+        if (!current()) return;
+        if (found?.url && found?.title) {
+            try {
+                if (await window.EmoTutorSVG.startRemote({
+                    url: `${API_URL}/visuals/svg-proxy?url=${encodeURIComponent(found.url)}`,
+                    title: found.title.replace(/\.svg$/i, ""),
+                    credit: {artist: found.artist, license: found.license, source_url: found.source_url}
+                }, options)) return;
+            } catch (error) { console.warn("Retrieved SVG failed", error); }
+        }
+    }
+    if (!current()) return;
+    console.log("Using Doodle teaching engine");
+    setWhiteboardStatus("Preparing Doodle lesson...", "preparing");
+    await generateAIDrawingPlan(question, explanation, signal);
+}
 
 async function searchEducationalVisuals(question, explanation = "") {
     const query = String(question || "").trim();
-    if (query.length < 2) return;
-    if (whiteboardSearchController) whiteboardSearchController.abort();
-    const normalized = query.toLowerCase();
-    if (/photosynth|plant.*food|food.*plant|chlorophyll|carbon dioxide.*oxygen/.test(normalized)) {
-        mountScribeLesson("photosynthesis");
-        return;
-    }
-    if (/reflex arc|reflex action|reflex action pathway/.test(normalized)) {
-        mountScribeLesson("reflex arc");
-        return;
-    }
-    if (explanation.trim()) {
-    await generateAIDrawingPlan(explanation);
-    return;
-}
-    whiteboardItems = []; whiteboardIndex = 0;
-    const results = document.getElementById("whiteboard-results");
-    if (results) results.innerHTML = `<div class="whiteboard-empty"><span>✍️</span><strong>No animated lesson for this topic yet</strong><p>The scribe whiteboard currently has curated lessons for <b>Photosynthesis</b> and <b>Reflex Arc</b>. It won't substitute unrelated internet images. Your chat explanation still works normally.</p><button type="button" id="scribe-photosynthesis-shortcut">Try Photosynthesis</button><button type="button" id="scribe-reflex-shortcut">Try Reflex Arc</button></div>`;
-    setWhiteboardStatus("Scribe lessons available: Photosynthesis · Reflex Arc");
-    updateWhiteboardControls();
-    document.getElementById("scribe-photosynthesis-shortcut")?.addEventListener("click", () => mountScribeLesson("photosynthesis"));
-    document.getElementById("scribe-reflex-shortcut")?.addEventListener("click", () => mountScribeLesson("reflex arc"));
+    if (query.length < 2 || !explanation.trim()) return;
+    resetVisualLesson();
+    visualRetry = {question: query, explanation};
+    const controller = new AbortController();
+    whiteboardSearchController = controller;
+    closeWhiteboard();
+    const deadline = setTimeout(() => {
+        if (whiteboardSearchController !== controller || controller.signal.aborted) return;
+        controller.abort();
+        window.EmoTutorSVG?.cancel?.();
+        visualPlayback?.stop();
+        visualPlayback = null;
+        setWhiteboardStatus("Diagram preparation timed out. Your chat explanation is unaffected. Retry when ready.", "error");
+    }, 150000);
+    try {
+        await presentRoutedVisual(query, explanation, controller.signal);
+        if (!controller.signal.aborted && document.getElementById("visual-status-bar")?.dataset.state === "preparing") {
+            setWhiteboardStatus("Diagram unavailable. Your chat explanation is unaffected.", "error");
+        }
+    } catch (error) {
+        if (!controller.signal.aborted) {
+            console.error("Visual integration failed", error);
+            setWhiteboardStatus("Visual lesson unavailable. Your chat explanation is unaffected.", "error");
+        }
+    } finally { clearTimeout(deadline); }
 }
 
+    document.getElementById("scribe-photosynthesis-shortcut")?.addEventListener("click", () => mountScribeLesson("photosynthesis"));
+    document.getElementById("scribe-reflex-shortcut")?.addEventListener("click", () => mountScribeLesson("reflex arc"));
+
+
 document.addEventListener("DOMContentLoaded", () => {
-    document.getElementById("whiteboard-prev")?.addEventListener("click", () => {
-        if (whiteboardIndex > 0) { whiteboardIndex--; renderWhiteboardItem(); }
+    document.getElementById("open-whiteboard")
+        ?.addEventListener("click", openWhiteboard);
+
+    document.getElementById("close-whiteboard")
+        ?.addEventListener("click", closeWhiteboard);
+
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+            closeWhiteboard();
+        }
     });
-    document.getElementById("whiteboard-next")?.addEventListener("click", () => {
-        if (whiteboardIndex < whiteboardItems.length - 1) { whiteboardIndex++; renderWhiteboardItem(); }
+
+    document.getElementById("retry-visual")?.addEventListener("click", () => {
+        if (visualRetry) void searchEducationalVisuals(visualRetry.question, visualRetry.explanation);
     });
-    document.getElementById("whiteboard-clear")?.addEventListener("click", clearWhiteboard);
+    document.getElementById("whiteboard-prev")
+        ?.addEventListener("click", () => {
+            if (whiteboardIndex > 0) {
+                whiteboardIndex--;
+                renderWhiteboardItem();
+            }
+        });
+
+    document.getElementById("whiteboard-next")
+        ?.addEventListener("click", () => {
+            if (whiteboardIndex < whiteboardItems.length - 1) {
+                whiteboardIndex++;
+                renderWhiteboardItem();
+            }
+        });
 });
 
 if (!localStorage.getItem("token")) {
@@ -440,6 +822,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 // 🔊 Update the tts-btn's icon + label together (keeps markup structure intact)
 function setTTSButtonState(button, icon, label){
+    if (!button) return;
     button.innerHTML = `<span class="btn-icon">${icon}</span><span class="btn-label">${label}</span>`;
 }
 
@@ -465,9 +848,7 @@ let currentStudySessionId = null;
 let readingTimer = null;
 
 // Pre-load voices as soon as page loads
-window.speechSynthesis.onvoiceschanged = () => {
-    voices = window.speechSynthesis.getVoices();
-};
+window.speechSynthesis?.getVoices();
 
 // 🎯 Send on Enter
 document.getElementById("user-input").addEventListener("keypress", function(e) {
@@ -496,6 +877,7 @@ async function createNewSession(pdfId = null) {
 
         const data = await response.json();
 
+        resetVisualLesson();
         currentSessionId = data.session_id;
         currentPdfId = data.pdf_id ?? null;
 
@@ -573,6 +955,7 @@ async function sendMessage() {
         inputField.value.trim();
 
     if (!input) return;
+    resetVisualLesson();
 
     addMessage(input, "user");
 
@@ -609,6 +992,8 @@ async function sendMessage() {
 
     try {
 
+        const requestVisualEpoch = visualEpoch;
+        const requestSession = currentSessionId;
         const bodyData = {
             message: input,
             emotion: currentEmotion,
@@ -623,6 +1008,7 @@ async function sendMessage() {
         const res = await fetch(
             `${API_URL}/chat`,
             {
+                signal: AbortSignal.timeout(90000),
                 method: "POST",
 
                 headers: {
@@ -711,7 +1097,9 @@ async function sendMessage() {
         );
 
         // Start visual retrieval in the background; do not block the chat reply.
-        void searchEducationalVisuals(input, plainText);
+        if (requestVisualEpoch === visualEpoch && String(requestSession) === String(currentSessionId)) {
+            void searchEducationalVisuals(input, plainText);
+        }
 
     } catch (error) {
 
@@ -722,6 +1110,8 @@ async function sendMessage() {
 
         updateMessage(
             loadingId,
+            error.name === "TimeoutError" ? "The tutor request timed out. Please try again." :
+            /HTTP (429|503):/.test(error.message) ? "The tutor is temporarily unavailable or rate limited. Please try again later." :
             "❌ Error connecting to server",
             ""
         );
@@ -815,59 +1205,97 @@ async function detectEmotionFromCamera() {
 
 
 // Play/pause the answer using generated MP3 audio from the backend.
-async function playAudio(text, button) {
-    if (!text || !String(text).trim()) {
-        setTTSButtonState(button, ICON_SPEAKER, "No text");
-        return;
-    }
-
-    if (activeAudio && activeButton === button) {
-        if (activeAudio.paused && !activeAudio.ended) {
-            try { await activeAudio.play(); setTTSButtonState(button, ICON_PAUSE, "Pause"); }
-            catch (err) { console.error("Audio resume failed:", err); setTTSButtonState(button, ICON_SPEAKER, "Retry Listen"); }
-        } else {
-            activeAudio.pause();
-            setTTSButtonState(button, ICON_PLAY, "Resume");
-        }
-        return;
-    }
-
-    if (audioLoading) return;
-    audioLoading = true;
-    if (activeAudio) activeAudio.pause();
-    if (activeAudioUrl) URL.revokeObjectURL(activeAudioUrl);
-    if (activeButton) setTTSButtonState(activeButton, ICON_SPEAKER, "Listen");
-    activeButton = button;
-    setTTSButtonState(button, ICON_SPEAKER, "Generating audio...");
-
-    try {
-        const response = await fetch(`${API_URL}/tts`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: String(text).slice(0, 4500) })
-        });
-        if (!response.ok) {
-            const detail = await response.text();
-            throw new Error(`TTS HTTP ${response.status}: ${detail.slice(0, 300)}`);
-        }
-        const audioBlob = await response.blob();
-        if (!audioBlob.size) throw new Error("The speech service returned an empty audio file.");
-        activeAudioUrl = URL.createObjectURL(audioBlob);
-        activeAudio = new Audio(activeAudioUrl);
-        activeAudio.onended = () => setTTSButtonState(button, ICON_SPEAKER, "Listen");
-        activeAudio.onerror = () => {
-            console.error("The generated audio could not be played.");
-            setTTSButtonState(button, ICON_SPEAKER, "Retry Listen");
-        };
-        await activeAudio.play();
-        setTTSButtonState(button, ICON_PAUSE, "Pause");
-    } catch (error) {
-        console.error("EmoTutor TTS failed:", error);
-        setTTSButtonState(button, ICON_SPEAKER, "Retry Listen");
-    } finally {
-        audioLoading = false;
-    }
+let ttsUnavailable = false;
+let speechJob = null;
+function stopAudioPlayback(button) {
+    if (speechJob && (!button || speechJob.button === button)) speechJob.finish(false);
 }
+function playAudio(text, button, options = {}) {
+    text = String(text || '').trim().slice(0, 4500);
+    if (speechJob && speechJob.button === button && !options.onEnded && !options.onError) {
+        speechJob.toggle(); return Promise.resolve();
+    }
+    stopAudioPlayback();
+    if (options.signal?.aborted) return Promise.resolve();
+    if (!text) text = " ";
+    const controller = new AbortController();
+    let audio, url, utterance, timer, done = false, paused = false;
+    let mode = 'loading';
+    const readingMs = Math.max(3000, text.split(/\s+/).length * 460);
+    return new Promise(resolve => {
+        const finish = (success, notify = true) => {
+            if (done) return;
+            done = true; controller.abort(); clearTimeout(timer);
+            options.signal?.removeEventListener('abort', abort);
+            if (audio) { audio.onended = audio.onerror = null; audio.pause(); }
+            if (url) URL.revokeObjectURL(url);
+            if (utterance) { utterance.onend = utterance.onerror = null; window.speechSynthesis.cancel(); }
+            if (speechJob === job) speechJob = null;
+            setTTSButtonState(button, ICON_SPEAKER, 'Listen');
+            resolve();
+            if (notify) (success ? options.onEnded : options.onError)?.();
+        };
+        const abort = () => finish(false, false);
+        const timed = () => {
+            if (done) return;
+            clearTimeout(timer); mode = 'text';
+            setTTSButtonState(button, ICON_SPEAKER, 'Reading explanation');
+            timer = setTimeout(() => finish(true), readingMs);
+        };
+        const browser = () => {
+            if (done) return;
+            clearTimeout(timer);
+            if (audio) { audio.onended = audio.onerror = null; audio.pause(); }
+            if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) { timed(); return; }
+            try {
+                mode = 'browser'; utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'en-US'; utterance.rate = 0.9;
+                speechSynthesis.cancel();
+                speechSynthesis.resume();
+                utterance.onend = () => finish(true);
+                utterance.onerror = event => { console.warn("Browser narration error:", event.error); timed(); };
+                timer = setTimeout(() => { utterance.onend = utterance.onerror = null; speechSynthesis.cancel(); timed(); }, readingMs * 2 + 5000);
+                speechSynthesis.speak(utterance);
+                setTTSButtonState(button, ICON_PAUSE, 'Pause');
+            } catch (_) { timed(); }
+        };
+        const job = {button, finish: () => finish(false, false), toggle() {
+            if (mode === 'loading' || mode === 'text') { finish(false, false); return; }
+            paused = !paused;
+            if (mode === 'browser') { paused ? speechSynthesis.pause() : speechSynthesis.resume(); }
+            else if (audio) { if (paused) audio.pause(); else audio.play().catch(browser); }
+            setTTSButtonState(button, paused ? ICON_PLAY : ICON_PAUSE, paused ? 'Resume' : 'Pause');
+        }};
+        speechJob = job;
+        options.signal?.addEventListener('abort', abort, {once:true});
+        setTTSButtonState(button, ICON_SPEAKER, 'Generating audio...');
+        (async () => {
+            if (options.browserFirst || ttsUnavailable) { browser(); return; }
+            try {
+                const response = await fetch(`${API_URL}/tts`, {method:'POST', headers:{'Content-Type':'application/json'}, signal:visualRequestSignal(controller.signal,22000), body:JSON.stringify({text})});
+                if (!response.ok) {
+                    const detail = await response.text();
+                    if (response.status === 503 && /quota_exceeded|not_configured/.test(detail)) ttsUnavailable = true;
+                    throw new Error(`TTS HTTP ${response.status}`);
+                }
+                const blob = await response.blob();
+                if (done) return;
+                if (!blob.size) throw new Error('Empty audio');
+                url = URL.createObjectURL(blob); audio = new Audio(url); mode = 'audio';
+                audio.onended = () => finish(true); audio.onerror = browser;
+                timer = setTimeout(browser, readingMs * 3 + 10000);
+                await audio.play();
+                if (!done && mode === 'audio') setTTSButtonState(button, ICON_PAUSE, 'Pause');
+            } catch (error) { if (!done) { console.warn('Using browser narration:', error); browser(); } }
+        })();
+    });
+}
+window.EmoTutorVoice = {
+    play: (text, button, onEnded, onError) => playAudio(text, button, {onEnded,onError}),
+    teach: (text, button, signal) => playAudio(text, button, {signal, browserFirst: true, onEnded: () => {}}),
+    toggle: (text, button) => playAudio(text, button),
+    stop: stopAudioPlayback
+};
 
 // ⌨️ Show animated typing indicator
 function addTypingIndicator(){
@@ -983,7 +1411,7 @@ function updateMessage(id, newText, ttsText = "") {
 
         if (btn) {
             btn.addEventListener("click", () => {
-                playAudio(ttsText, btn);
+                playAudio(ttsText, btn, {browserFirst: true});
             });
         }
 
@@ -2756,6 +3184,7 @@ async function openSession(sessionId) {
 
     try {
 
+        resetVisualLesson();
         currentSessionId = sessionId;
 
         localStorage.setItem(
@@ -2866,6 +3295,7 @@ async function deleteSession(sessionId, event) {
     });
 
     if (currentSessionId == sessionId) {
+        resetVisualLesson();
         currentSessionId = null;
         localStorage.removeItem("lastSession");
         clearChat();

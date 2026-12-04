@@ -1,3 +1,4 @@
+
 # Environment variables and secrets
 .env
 .env.*
@@ -7,13 +8,14 @@ backend/.env
 # Python virtual environments
 venv/
 .venv/
-backend/venv/
-backend/.venv/
+env/
+ENV/
 
 # Python cache
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.mypy_cache/
 
 # Node dependencies
 node_modules/
@@ -22,15 +24,49 @@ node_modules/
 backend/uploads/*
 backend/audio/*
 
-# Model weights and generated model files
+# Model weights
 *.pth
 *.pt
 *.onnx
 *.h5
 *.keras
 
+# Required emotion recognition model
+!backend/app/models/final_emotion.pth
+
+# Backup files and directories
+*backup*/
+*backup*
+*.bak
+*.old
+*.orig
+
+# Archives
+*.zip
+*.7z
+*.rar
+*.tar.gz
+
+# Development test files
+/backend/test_svg_analysis.py
+/frontend/doodle-test.html
+/frontend/svg-inspector.html
+
+# Incorrectly named source file
+/backend/app/services/svg_explanation_service,py
+
+# Temporary project structure files
+/backend_tree.txt
+/frontend_tree.txt
+/project_structure.txt
+/list.txt
+
+# Temporary reference image
+/f3366f886959e1c38284da30a1dab6ab.jpg
+
 # Local database backups
-emotutor_backup.sql
+*.sql
+*.dump
 
 # Logs and temporary files
 *.log
@@ -42,3 +78,11 @@ emotutor_backup.sql
 .idea/
 .DS_Store
 Thumbs.db
+
+# Unused legacy visual assets
+/frontend/assets/test-neuron.svg
+/frontend/assets/whiteboard-hand.svg
+
+# Legacy development documentation
+/REPAIR_NOTES.md
+/WHITEBOARD_SETUP.md
