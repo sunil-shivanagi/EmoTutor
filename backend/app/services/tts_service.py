@@ -1,31 +1,60 @@
+
 import os
-import requests
-from dotenv import load_dotenv
+import sys
+import tempfile
+import threading
 
-load_dotenv()
-API_KEY = os.getenv("ELEVENLABS_API_KEY")
+from huggingface_hub import snapshot_download
 
-class TTSUnavailable(Exception):
-    pass
+MODEL_ID = "sulabhkatiyar/indic-tiny-tts-english"
 
-# Reset on backend restart after credits are replenished.
-_quota_exhausted = False
+_tts_model = None
+_model_lock = threading.Lock()
+_inference_lock = threading.Lock()
 
-def text_to_speech(text: str) -> bytes:
-    global _quota_exhausted
-    if _quota_exhausted or not API_KEY:
-        raise TTSUnavailable("quota_exceeded" if _quota_exhausted else "not_configured")
-    response = requests.post(
-        "https://api.elevenlabs.io/v1/text-to-speech/EXAVITQu4vr4xnSDxMaL",
-        headers={"xi-api-key": API_KEY, "Content-Type": "application/json"},
-        json={"text": text, "model_id": "eleven_multilingual_v2", "voice_settings": {"stability": 0.5, "similarity_boost": 0.5}},
-        timeout=(5, 15),
-    )
-    if response.status_code != 200:
-        if "quota_exceeded" in response.text:
-            _quota_exhausted = True
-            raise TTSUnavailable("quota_exceeded")
-        raise RuntimeError(f"ElevenLabs HTTP {response.status_code}")
-    if not response.content:
-        raise RuntimeError("Empty audio response")
-    return response.content
+
+def get_tts_model():
+    global _tts_model
+
+    if _tts_model is None:
+        with _model_lock:
+            if _tts_model is None:
+                model_dir = snapshot_download(
+                    repo_id=MODEL_ID,
+                    ignore_patterns=["onnx/*"]
+                )
+
+                if model_dir not in sys.path:
+                    sys.path.insert(0, model_dir)
+
+                from indic_tiny_tts import TinyTTS
+
+                _tts_model = TinyTTS.from_pretrained(
+                    MODEL_ID,
+                    device="cpu"
+                )
+
+    return _tts_model
+
+
+def text_to_speech(text: str, voice: str = "female") -> bytes:
+    if voice not in ("male", "female"):
+        raise ValueError("Voice must be 'male' or 'female'")
+
+    if not text or not text.strip():
+        raise ValueError("Text cannot be empty")
+
+    model = get_tts_model()
+
+    with _inference_lock:
+        audio = model.synthesize(
+            text,
+            voice=voice
+        )
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            audio_path = os.path.join(temp_dir, "speech.wav")
+            model.save_wav(audio, audio_path)
+
+            with open(audio_path, "rb") as audio_file:
+                return audio_file.read()

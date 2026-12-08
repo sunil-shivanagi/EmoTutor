@@ -523,7 +523,7 @@ async function generateAIDrawingPlan(topic, explanation, signal) {
                     // advancing to the next teaching step.
                     if (paused) return;
                     narrationController = new AbortController();
-                    await playAudio(step.explanation, voiceButton, {signal: AbortSignal.any([signal, narrationController.signal].filter(Boolean)), onEnded: () => {}, browserFirst: true});
+                    await playAudio(step.explanation, voiceButton, {signal: AbortSignal.any([signal, narrationController.signal].filter(Boolean)), onEnded: () => {}});
                     if (paused || narrationController.signal.aborted || !current()) return;
                     nextStep = i + 1;
                     if (!current()) return;
@@ -1205,7 +1205,7 @@ async function detectEmotionFromCamera() {
 
 
 // Play/pause the answer using generated MP3 audio from the backend.
-let ttsUnavailable = false;
+
 let speechJob = null;
 function stopAudioPlayback(button) {
     if (speechJob && (!button || speechJob.button === button)) speechJob.finish(false);
@@ -1270,12 +1270,19 @@ function playAudio(text, button, options = {}) {
         options.signal?.addEventListener('abort', abort, {once:true});
         setTTSButtonState(button, ICON_SPEAKER, 'Generating audio...');
         (async () => {
-            if (options.browserFirst || ttsUnavailable) { browser(); return; }
+            if (options.browserFirst) { browser(); return; }
             try {
-                const response = await fetch(`${API_URL}/tts`, {method:'POST', headers:{'Content-Type':'application/json'}, signal:visualRequestSignal(controller.signal,22000), body:JSON.stringify({text})});
+                const response = await fetch(`${API_URL}/tts`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    signal: visualRequestSignal(controller.signal, 120000),
+    body: JSON.stringify({
+        text: text,
+        voice: document.getElementById('tts-voice')?.value || 'female'
+    })
+});
                 if (!response.ok) {
                     const detail = await response.text();
-                    if (response.status === 503 && /quota_exceeded|not_configured/.test(detail)) ttsUnavailable = true;
                     throw new Error(`TTS HTTP ${response.status}`);
                 }
                 const blob = await response.blob();
@@ -1286,13 +1293,22 @@ function playAudio(text, button, options = {}) {
                 timer = setTimeout(browser, readingMs * 3 + 10000);
                 await audio.play();
                 if (!done && mode === 'audio') setTTSButtonState(button, ICON_PAUSE, 'Pause');
-            } catch (error) { if (!done) { console.warn('Using browser narration:', error); browser(); } }
+            } catch (error) {
+    if (!done) {
+        console.error("Indic Tiny TTS failed:", error);
+        console.warn("Falling back to browser TTS.");
+        browser();
+    }
+}
         })();
     });
 }
 window.EmoTutorVoice = {
     play: (text, button, onEnded, onError) => playAudio(text, button, {onEnded,onError}),
-    teach: (text, button, signal) => playAudio(text, button, {signal, browserFirst: true, onEnded: () => {}}),
+    teach: (text, button, signal) => playAudio(text, button, {
+    signal,
+    onEnded: () => {}
+}),
     toggle: (text, button) => playAudio(text, button),
     stop: stopAudioPlayback
 };
@@ -1411,7 +1427,7 @@ function updateMessage(id, newText, ttsText = "") {
 
         if (btn) {
             btn.addEventListener("click", () => {
-                playAudio(ttsText, btn, {browserFirst: true});
+                playAudio(ttsText, btn);
             });
         }
 
